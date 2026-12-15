@@ -52,16 +52,38 @@ CREATE TABLE IF NOT EXISTS baseline_members (
  channel_id TEXT NOT NULL, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
  sampled_at TEXT NOT NULL, PRIMARY KEY(channel_id, video_id)
 );
+CREATE TABLE IF NOT EXISTS watchlist_videos (
+ video_id TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+ added_at TEXT NOT NULL,
+ notes TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS watchlist_channels (
+ channel_id TEXT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+ added_at TEXT NOT NULL,
+ notes TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS collection_runs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_type TEXT NOT NULL,
+ status TEXT NOT NULL,
+ started_at TEXT NOT NULL,
+ finished_at TEXT,
+ videos_updated INTEGER,
+ channels_updated INTEGER,
+ message TEXT,
+ api_calls_json TEXT
+);
 """
 
 
-def connect(path):
+def connect(path, *, prune_expired=True):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    prune(conn)
+    if prune_expired:
+        prune(conn)
     return conn
 
 

@@ -13,4 +13,10 @@ exports/
 dist/
 build/
 .DS_Store
+*.sqlite
+*.sqlite3
+*.db
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
 

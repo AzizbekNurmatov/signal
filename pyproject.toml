@@ -8,14 +8,22 @@ version = "0.1.0"
 description = "YouTube discovery, SQLite ingestion, and exploratory analytics"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["requests>=2.32,<3", "pandas>=2.2,<3", "python-dotenv>=1,<2", "isodate>=0.6,<1"]
+dependencies = [
+    "requests>=2.32,<3",
+    "pandas>=2.2,<3",
+    "python-dotenv>=1,<2",
+    "isodate>=0.6,<1",
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.32,<1",
+]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
+dev = ["pytest>=8,<10", "ruff>=0.9,<1", "httpx>=0.27,<1"]
 notebook = ["jupyterlab>=4,<5", "matplotlib>=3.8,<4"]
 
 [project.scripts]
 yt = "yt_analytics.cli:main"
+signal-api = "signal_api.app:run"
 
 [tool.setuptools.packages.find]
 where = ["src"]
