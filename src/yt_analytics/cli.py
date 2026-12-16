@@ -21,6 +21,7 @@ from .config import (
 )
 from .db import connect, prune
 from .demo import seed, seed_v3_trajectories
+from .dev import DevStartupError, run_dev
 from .ingest import discover, refresh
 from .quota import get_quota_report
 from .scheduler import CollectionScheduler, get_scheduler_status, run_collection
@@ -160,6 +161,29 @@ def parser():
         help="Retention window in days (capped at 30 unless YT_ALLOW_EXTENDED_RETENTION=true)",
     )
 
+    dv = sub.add_parser(
+        "dev",
+        help="Start backend, frontend, and optional scheduler together in one terminal",
+    )
+    dv.add_argument(
+        "--demo",
+        action="store_true",
+        help="Generate or reuse an isolated synthetic V3 demo DB and run in demo mode",
+    )
+    dv.add_argument(
+        "--no-scheduler",
+        action="store_true",
+        help="Start only the FastAPI backend and React frontend (skip ingestion scheduler)",
+    )
+    dv.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open the dashboard in your default browser",
+    )
+    dv.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default 127.0.0.1)")
+    dv.add_argument("--api-port", type=bounded(1024, 65535), default=8000, help="Backend port")
+    dv.add_argument("--web-port", type=bounded(1024, 65535), default=5173, help="Frontend port")
+
     return p
 
 
@@ -198,6 +222,20 @@ def main():
                 "items", []
             ):
                 print(f"{item['id']:>3}  {item['snippet']['title']}")
+            return
+
+        if args.command == "dev":
+            exit_code = run_dev(
+                explicit_db=args.db,
+                demo=args.demo,
+                no_scheduler=args.no_scheduler,
+                no_browser=args.no_browser,
+                host=args.host,
+                api_port=args.api_port,
+                web_port=args.web_port,
+            )
+            if exit_code != 0:
+                p.exit(exit_code)
             return
 
         if args.command == "collect":
@@ -383,7 +421,7 @@ def main():
 
         if client:
             print("API request attempts this run:", dict(client.calls))
-    except (APIError, sqlite3.Error, OSError, ValueError) as exc:
+    except (APIError, DevStartupError, sqlite3.Error, OSError, ValueError) as exc:
         p.exit(1, f"Error: {exc}\n")
     finally:
         if conn:

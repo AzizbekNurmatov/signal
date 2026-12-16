@@ -1,4 +1,4 @@
-# Signal — YouTube Historical Tracking & Trend Intelligence (V3)
+# Signal — YouTube Historical Tracking & Trend Intelligence (V3.1)
 
 Signal is a local-first YouTube analytics and trend detection platform built on **Python, SQLite, FastAPI, and React**. V3 evolves Signal from static video discovery into a continuous historical tracking system capable of scheduled snapshot collection, observed velocity/acceleration analytics, deterministic trend classification, niche intelligence, and API quota/compliance management.
 
@@ -23,56 +23,48 @@ python -m pip install -e ".[dev,notebook]"
 cd frontend && npm install && cd ..
 ```
 
-### 2. Populate Data (Synthetic Demo or Live YouTube API)
+### 2. Start Signal (Recommended: Unified `yt dev`)
 
 **Option A — Isolated Synthetic V3 Demo (no API key required):**
 
 ```bash
-yt demo --v3
-yt --db data/demo.sqlite trends --allow-derived-metrics
+yt dev --demo
 ```
+
+This creates (or reuses without overwriting) an isolated synthetic V3 database (`data/demo.sqlite`), starts the FastAPI backend and React frontend in one terminal with `[API]` / `[WEB]` log prefixes, enables synthetic derived analytics only for demo mode, and opens **http://localhost:5173** once ready. Press `Ctrl+C` to stop all processes cleanly.
 
 **Option B — Live YouTube Data API v3:**
 
 1. Copy `.env.example` to `.env` and set `YOUTUBE_API_KEY=your_key_here`.
-2. Initialize and run discovery + prioritized refreshes:
+2. Start backend, frontend, and ingestion scheduler together:
 
 ```bash
-yt init
-yt collect --mode discover --query "space exploration" --days 14
-yt collect --mode refresh
+yt dev
 ```
 
-### 3. Run the Independent Scheduler (Optional)
+Useful `yt dev` flags:
+- `yt dev --no-scheduler` — Start only the FastAPI backend and React frontend.
+- `yt dev --no-browser` — Start without automatically opening the browser.
+- `yt dev --demo` — Start in isolated synthetic demo mode (scheduler disabled).
+- `yt --db path/to/custom.sqlite dev` — Target a specific SQLite database across all processes.
 
-Run recurring collection independently of the FastAPI server or React UI (defaults: refresh every 6h, discover every 12h, cleanup every 24h):
+### 3. Independent Process Startup (Optional / Preserved)
+
+You can still run each component separately in its own terminal if preferred:
 
 ```bash
-# Continuous lightweight scheduler loop
-yt schedule
+# Terminal 1: FastAPI backend
+signal-api
+# Or on the isolated synthetic demo database:
+signal-api --db data/demo.sqlite --allow-derived-metrics
 
-# Or run due jobs once and exit (for OS cron / Windows Task Scheduler)
+# Terminal 2: React frontend
+cd frontend && npm run dev
+
+# Terminal 3: Standalone ingestion scheduler (or one-shot for cron / Task Scheduler)
+yt schedule
 yt schedule --once
 ```
-
-### 4. Start the Dashboard
-
-Terminal 1 (FastAPI backend):
-
-```bash
-signal-api
-# Or on the isolated synthetic demo database with derived analytics enabled:
-signal-api --db data/demo.sqlite --allow-derived-metrics
-```
-
-Terminal 2 (Vite React frontend):
-
-```bash
-cd frontend
-npm run dev
-```
-
-Open **http://localhost:5173** in your browser.
 
 ---
 
@@ -91,7 +83,10 @@ Open **http://localhost:5173** in your browser.
 ## CLI Reference (`yt`)
 
 ```bash
-# V3 Commands
+# V3 / V3.1 Commands
+yt dev                                  # Start backend, frontend, and scheduler together
+yt dev --demo                           # Isolated synthetic V3 demo (reuses existing demo DB)
+yt dev --no-scheduler --no-browser      # Backend + frontend only, without auto-opening browser
 yt collect --mode refresh               # Single locked prioritized refresh
 yt collect --mode discover --query ai   # Single locked discovery run
 yt collect --mode both                  # Refresh then discover
