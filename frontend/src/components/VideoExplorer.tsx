@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   Download,
-  ExternalLink,
   Search,
   Star,
 } from 'lucide-react';
@@ -19,7 +19,14 @@ import {
   formatRelativeAge,
   formatVph,
 } from '../utils/format';
-import { BreakoutBadge, EmptyState, ErrorBanner, FormatBadge, LoadingState } from './Badges';
+import {
+  BreakoutBadge,
+  EmptyState,
+  ErrorBanner,
+  FormatBadge,
+  LoadingState,
+  SegmentedControl,
+} from './Badges';
 import { useAppContext } from './Layout';
 
 interface VideoExplorerProps {
@@ -29,14 +36,17 @@ interface VideoExplorerProps {
 }
 
 const SORT_OPTIONS = [
-  { value: 'avg_views_per_hour', label: 'Lifetime Avg VPH' },
-  { value: 'interval_views_per_hour', label: 'Observed Interval VPH' },
-  { value: 'channel_relative_performance', label: 'Channel Breakout (x)' },
+  { value: 'avg_views_per_hour', label: 'Lifetime VPH' },
+  { value: 'interval_views_per_hour', label: 'Interval VPH' },
+  { value: 'channel_relative_performance', label: 'Breakout (x)' },
   { value: 'view_count', label: 'Total Views' },
-  { value: 'views_to_subscriber_ratio', label: 'Views / Subscribers' },
+  { value: 'views_to_subscriber_ratio', label: 'Views / Sub' },
   { value: 'engagement_pct', label: 'Engagement %' },
-  { value: 'published_at', label: 'Publish Date' },
+  { value: 'published_at', label: 'Published' },
 ];
+
+const SELECT_CLS =
+  'h-8 rounded-[6px] border border-white/[0.08] bg-[#111113] px-2.5 text-[12px] text-[#D4D4D8] outline-none transition hover:border-white/[0.15] focus:border-[#818CF8]/60';
 
 export function VideoExplorer({
   view,
@@ -50,7 +60,7 @@ export function VideoExplorer({
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [categoryId, setCategoryId] = useState('all');
-  const [durationBucket, setDurationBucket] = useState('all');
+  const [durationBucket, setDurationBucket] = useState<'all' | '<=180s' | '>180s'>('all');
   const [datePreset, setDatePreset] = useState<'all' | '7' | '14' | '30' | 'custom'>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -120,8 +130,7 @@ export function VideoExplorer({
     setLoading(true);
     setError(null);
     try {
-      const res = await api.getVideos(queryParams);
-      setData(res);
+      setData(await api.getVideos(queryParams));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load videos.');
     } finally {
@@ -172,97 +181,65 @@ export function VideoExplorer({
 
   return (
     <div className="space-y-4">
-      {/* Filter Toolbar */}
-      <div className="rounded-xl border border-slate-800/80 bg-[#101726]/80 p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Search */}
+      {/* Unified Filter Strip — no heavy box wrapper */}
+      <div className="space-y-2.5 border-y border-white/[0.06] py-3">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6E6E77]" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search titles, channels, descriptions..."
-              className="w-full rounded-lg border border-slate-700/80 bg-[#090d16] py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-cyan-500/60"
+              placeholder="Filter titles, channels, descriptions..."
+              className="h-8 w-full rounded-[6px] border border-white/[0.08] bg-[#111113] pl-8 pr-3 text-[12.5px] text-[#F3F3F5] placeholder-[#6E6E77] outline-none transition hover:border-white/[0.15] focus:border-[#818CF8]/60"
             />
           </div>
 
-          {/* Scope toggle */}
-          <div className="inline-flex rounded-lg border border-slate-700/80 bg-[#090d16] p-0.5 text-xs">
-            <button
-              onClick={() => {
-                setScope('discovered');
-                setPage(1);
-              }}
-              className={`rounded-md px-2.5 py-1.5 font-medium transition ${
-                scope === 'discovered'
-                  ? 'bg-cyan-500/20 text-cyan-200'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Discovered
-            </button>
-            <button
-              onClick={() => {
-                setScope('all');
-                setPage(1);
-              }}
-              className={`rounded-md px-2.5 py-1.5 font-medium transition ${
-                scope === 'all'
-                  ? 'bg-cyan-500/20 text-cyan-200'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              All incl. Baselines
-            </button>
-          </div>
+          <SegmentedControl
+            value={scope}
+            onChange={(next) => {
+              setScope(next);
+              setPage(1);
+            }}
+            options={[
+              { id: 'discovered', label: 'Discovered' },
+              { id: 'all', label: 'All Tracked' },
+            ]}
+          />
 
-          {/* Format filter */}
-          <div className="inline-flex rounded-lg border border-slate-700/80 bg-[#090d16] p-0.5 text-xs">
-            {[
+          <SegmentedControl
+            value={durationBucket}
+            onChange={(next) => {
+              setDurationBucket(next);
+              setPage(1);
+            }}
+            options={[
               { id: 'all', label: 'All' },
-              { id: '<=180s', label: 'Short <=3m' },
-              { id: '>180s', label: 'Long-form' },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                onClick={() => {
-                  setDurationBucket(opt.id);
-                  setPage(1);
-                }}
-                className={`rounded-md px-2.5 py-1.5 font-medium transition ${
-                  durationBucket === opt.id
-                    ? 'bg-slate-700/90 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+              { id: '<=180s', label: '≤3m' },
+              { id: '>180s', label: 'Long' },
+            ]}
+          />
 
-          {/* Export CSV */}
           <a
             href={exportUrl}
             download="signal_videos.csv"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-800/70 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.08] bg-[#111113] px-2.5 text-[12px] font-medium text-[#D4D4D8] transition hover:border-white/[0.16] hover:bg-white/[0.04] hover:text-white"
           >
-            <Download className="h-3.5 w-3.5 text-cyan-400" />
+            <Download className="h-3.5 w-3.5 text-[#8A8A93]" />
             Export CSV
           </a>
         </div>
 
-        {/* Second row: Category, Date Range, Min Breakout, Sort */}
-        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-800/70 pt-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={categoryId}
             onChange={(e) => {
               setCategoryId(e.target.value);
               setPage(1);
             }}
-            className="rounded-lg border border-slate-700/80 bg-[#090d16] px-2.5 py-1.5 text-slate-200 outline-none focus:border-cyan-500/60"
+            className={SELECT_CLS}
           >
-            <option value="all">All Categories</option>
+            <option value="all">All categories</option>
             {filtersMeta?.categories.map((cat) => (
               <option key={cat.id} value={cat.id}>
                 {cat.name} ({cat.count})
@@ -276,17 +253,17 @@ export function VideoExplorer({
               setDatePreset(e.target.value as typeof datePreset);
               setPage(1);
             }}
-            className="rounded-lg border border-slate-700/80 bg-[#090d16] px-2.5 py-1.5 text-slate-200 outline-none focus:border-cyan-500/60"
+            className={SELECT_CLS}
           >
-            <option value="all">Published: Any time</option>
-            <option value="7">Published: Last 7 days</option>
-            <option value="14">Published: Last 14 days</option>
-            <option value="30">Published: Last 30 days</option>
-            <option value="custom">Custom date range...</option>
+            <option value="all">Any publish date</option>
+            <option value="7">Last 7 days</option>
+            <option value="14">Last 14 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="custom">Custom range...</option>
           </select>
 
           {datePreset === 'custom' && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <input
                 type="date"
                 value={dateFrom}
@@ -294,9 +271,9 @@ export function VideoExplorer({
                   setDateFrom(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-700/80 bg-[#090d16] px-2 py-1 text-slate-200"
+                className={SELECT_CLS}
               />
-              <span className="text-slate-500">to</span>
+              <span className="text-[11px] text-[#6E6E77]">to</span>
               <input
                 type="date"
                 value={dateTo}
@@ -304,7 +281,7 @@ export function VideoExplorer({
                   setDateTo(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-700/80 bg-[#090d16] px-2 py-1 text-slate-200"
+                className={SELECT_CLS}
               />
             </div>
           )}
@@ -316,25 +293,25 @@ export function VideoExplorer({
                 setMinCrp(e.target.value);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-700/80 bg-[#090d16] px-2.5 py-1.5 text-slate-200 outline-none focus:border-cyan-500/60"
+              className={SELECT_CLS}
             >
-              <option value="">Breakout: Any valid baseline</option>
-              <option value="1.5">&ge; 1.5x channel median</option>
-              <option value="2">&ge; 2.0x channel median</option>
-              <option value="5">&ge; 5.0x channel median</option>
-              <option value="10">&ge; 10.0x channel median</option>
+              <option value="">Any valid baseline</option>
+              <option value="1.5">&ge; 1.5x median</option>
+              <option value="2">&ge; 2.0x median</option>
+              <option value="5">&ge; 5.0x median</option>
+              <option value="10">&ge; 10.0x median</option>
             </select>
           )}
 
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-slate-500">Sort:</span>
+          <div className="ml-auto flex items-center gap-1.5">
+            <span className="text-[11.5px] text-[#6E6E77]">Sort</span>
             <select
               value={sortBy || data?.effective_sort || 'avg_views_per_hour'}
               onChange={(e) => {
                 setSortBy(e.target.value);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-700/80 bg-[#090d16] px-2.5 py-1.5 text-slate-200 outline-none focus:border-cyan-500/60"
+              className={SELECT_CLS}
             >
               {SORT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -343,39 +320,39 @@ export function VideoExplorer({
               ))}
             </select>
             <button
+              type="button"
               onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
               title={`Direction: ${sortDir.toUpperCase()}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-[#090d16] px-2.5 py-1.5 text-slate-300 hover:border-slate-600"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-white/[0.08] bg-[#111113] text-[#A1A1AA] transition hover:border-white/[0.16] hover:text-white"
             >
               {sortDir === 'desc' ? (
                 <ArrowDown className="h-3.5 w-3.5" />
               ) : (
                 <ArrowUp className="h-3.5 w-3.5" />
               )}
-              {sortDir.toUpperCase()}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Results summary */}
+      {/* Subtle meta status line */}
       {data && !loading && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#71717A]">
           <span>
-            Showing <strong className="text-slate-200 tabular-nums">{data.items.length}</strong> of{' '}
-            <strong className="text-slate-200 tabular-nums">{data.total}</strong> videos
+            <span className="font-mono text-[#D4D4D8] tabular-nums">{data.items.length}</span> of{' '}
+            <span className="font-mono text-[#D4D4D8] tabular-nums">{data.total}</span> videos
             {data.interval_available_count > 0 ? (
-              <span className="ml-2 text-emerald-400">
-                • {data.interval_available_count} with observed interval growth
+              <span className="ml-2 text-[#A1A1AA]">
+                · {data.interval_available_count} with observed interval growth
               </span>
             ) : (
-              <span className="ml-2 text-slate-500">
-                • Single snapshot per video (run Refresh Data later to observe interval growth)
+              <span className="ml-2 text-[#52525B]">
+                · Single snapshot stored (refresh later for interval growth)
               </span>
             )}
           </span>
-          <span className="font-mono text-[11px] text-slate-500">
-            Sorted by {data.effective_sort} ({data.sort_dir})
+          <span className="font-mono text-[11px] text-[#52525B]">
+            {data.effective_sort} · {data.sort_dir}
           </span>
         </div>
       )}
@@ -383,88 +360,92 @@ export function VideoExplorer({
       {error && <ErrorBanner message={error} onRetry={fetchVideos} />}
 
       {loading ? (
-        <LoadingState label="Querying local SQLite metrics..." />
+        <LoadingState label="Querying local SQLite..." />
       ) : !data || data.items.length === 0 ? (
         <EmptyState
           title="No matching videos"
-          description="Try broadening your search, switching from Discovered to All incl. Baselines, or clearing active filters."
+          description="Try broadening your query, switching from Discovered to All Tracked, or resetting active filters."
           action={
             <button
               onClick={resetFilters}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              className="h-8 rounded-[6px] border border-white/[0.10] bg-[#111113] px-3 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.05]"
             >
-              Reset Filters
+              Reset filters
             </button>
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-800/80 bg-[#101726]/70">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+        <div>
+          <div className="overflow-x-auto border-y border-white/[0.07]">
+            <table className="w-full min-w-[940px] border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0c1220] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="w-10 px-3 py-3 text-center">Save</th>
-                  <th className="px-3 py-3">Video &amp; Channel</th>
-                  <th className="px-3 py-3 text-right">Views</th>
+                <tr className="border-b border-white/[0.07] text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E6E77]">
+                  <th className="w-9 py-2.5 pl-1 pr-2 text-center" aria-label="Watchlist" />
+                  <th className="py-2.5 pr-4">Video</th>
+                  <th className="px-3 py-2.5 text-right">Views</th>
                   <th
-                    className="px-3 py-3 text-right"
+                    className="px-3 py-2.5 text-right"
                     title="Observed total views divided by age in hours (lifetime average, not current velocity)"
                   >
                     Lifetime VPH
                   </th>
                   <th
-                    className="px-3 py-3 text-right"
+                    className="px-3 py-2.5 text-right"
                     title="Observed delta views / hours between latest two snapshots"
                   >
                     Interval VPH
                   </th>
                   <th
-                    className="px-3 py-3 text-right"
+                    className="px-3 py-2.5 text-right"
                     title="Lifetime Avg VPH divided by median of >=3 same-format channel peers"
                   >
                     Breakout
                   </th>
-                  <th className="px-3 py-3 text-right">Views/Sub</th>
-                  <th className="px-3 py-3 text-right">Engagement</th>
-                  <th className="w-10 px-3 py-3 text-center">YT</th>
+                  <th className="px-3 py-2.5 text-right">Views / Sub</th>
+                  <th className="px-3 py-2.5 text-right">Eng.</th>
+                  <th className="w-8 py-2.5 pl-2 pr-1 text-right" aria-label="YouTube link" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-white/[0.05]">
                 {data.items.map((v) => (
-                  <tr key={v.id} className="transition hover:bg-slate-800/35">
-                    <td className="px-3 py-3 text-center">
+                  <tr
+                    key={v.id}
+                    className="group transition-colors hover:bg-white/[0.025]"
+                  >
+                    <td className="py-2.5 pl-1 pr-2 text-center">
                       <button
+                        type="button"
                         onClick={() => toggleWatchlist(v)}
                         title={v.watchlisted ? 'Remove from watchlist' : 'Add to watchlist'}
-                        className="rounded-md p-1 text-slate-500 transition hover:bg-slate-800 hover:text-amber-300"
+                        className="rounded p-1 text-[#52525B] transition hover:text-[#EAB308]"
                       >
                         <Star
-                          className={`h-4 w-4 ${
-                            v.watchlisted ? 'fill-amber-400 text-amber-400' : ''
+                          className={`h-3.5 w-3.5 ${
+                            v.watchlisted ? 'fill-[#EAB308] text-[#EAB308]' : ''
                           }`}
                         />
                       </button>
                     </td>
-                    <td className="max-w-[420px] px-3 py-3">
-                      <div className="flex items-start gap-3">
+                    <td className="max-w-[440px] py-2.5 pr-4">
+                      <div className="flex items-center gap-3">
                         <Link
                           to={`/videos/${v.id}`}
-                          className="relative h-14 w-24 shrink-0 overflow-hidden rounded-md border border-slate-800 bg-slate-900"
+                          className="relative h-[45px] w-20 shrink-0 overflow-hidden rounded-[4px] bg-[#161619] ring-1 ring-white/[0.08]"
                         >
                           {v.thumbnail_url ? (
                             <img
                               src={v.thumbnail_url}
                               alt=""
                               loading="lazy"
-                              className="h-full w-full object-cover"
+                              className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.03]"
                             />
                           ) : (
-                            <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-600">
-                              No thumb
+                            <div className="flex h-full w-full items-center justify-center text-[10px] text-[#52525B]">
+                              —
                             </div>
                           )}
                           {v.duration_seconds !== null && (
-                            <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 font-mono text-[10px] font-medium text-white tabular-nums">
+                            <span className="absolute bottom-1 right-1 rounded-[3px] bg-black/80 px-1 py-[1px] font-mono text-[9.5px] font-medium text-[#F3F3F5] tabular-nums">
                               {formatDuration(v.duration_seconds)}
                             </span>
                           )}
@@ -472,70 +453,69 @@ export function VideoExplorer({
                         <div className="min-w-0 flex-1">
                           <Link
                             to={`/videos/${v.id}`}
-                            className="line-clamp-2 text-sm font-medium leading-snug text-slate-100 hover:text-cyan-300"
+                            className="line-clamp-1 text-[13px] font-medium text-[#EDEDEF] transition-colors hover:text-[#A5B4FC]"
                           >
                             {v.title}
                           </Link>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[#71717A]">
                             <Link
                               to={`/channels/${v.channel_id}`}
-                              className="truncate font-medium text-slate-300 hover:text-cyan-300"
+                              className="truncate text-[#A1A1AA] hover:text-[#F3F3F5]"
                             >
                               {v.channel_title}
                             </Link>
-                            <span className="text-slate-600">•</span>
+                            <span className="text-[#3F3F46]">·</span>
                             <span>{formatRelativeAge(v.published_at)}</span>
+                            <span className="text-[#3F3F46]">·</span>
+                            <span>{v.category_name}</span>
                             <FormatBadge bucket={v.duration_bucket} />
-                            <span className="rounded bg-slate-800/80 px-1.5 py-0.5 text-[10px] text-slate-400">
-                              {v.category_name}
-                            </span>
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-right font-mono text-xs text-slate-200 tabular-nums">
+                    <td className="px-3 py-2.5 text-right font-mono text-[12.5px] text-[#D4D4D8] tabular-nums">
                       {formatCompact(v.view_count)}
                     </td>
-                    <td className="px-3 py-3 text-right font-mono text-xs font-medium text-cyan-300 tabular-nums">
+                    <td className="px-3 py-2.5 text-right font-mono text-[12.5px] text-[#E4E4E7] tabular-nums">
                       {formatVph(v.avg_views_per_hour)}
                     </td>
-                    <td className="px-3 py-3 text-right font-mono text-xs tabular-nums">
+                    <td className="px-3 py-2.5 text-right font-mono text-[12.5px] tabular-nums">
                       {v.interval_views_per_hour !== null ? (
-                        <span className="font-semibold text-emerald-300">
+                        <span className="text-[#34D399]">
                           {formatVph(v.interval_views_per_hour)}
                         </span>
                       ) : (
                         <span
                           title={`Needs >= 2 snapshots (${v.snapshot_count} collected)`}
-                          className="text-slate-600"
+                          className="text-[#3F3F46]"
                         >
                           —
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right">
+                    <td className="px-3 py-2.5 text-right">
                       <BreakoutBadge
                         value={v.channel_relative_performance}
                         peerCount={v.baseline_peer_count}
                       />
                     </td>
-                    <td className="px-3 py-3 text-right font-mono text-xs text-slate-300 tabular-nums">
+                    <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[#A1A1AA] tabular-nums">
                       {v.views_to_subscriber_ratio !== null
                         ? `${v.views_to_subscriber_ratio.toFixed(2)}x`
                         : '—'}
                     </td>
-                    <td className="px-3 py-3 text-right font-mono text-xs text-slate-300 tabular-nums">
+                    <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[#A1A1AA] tabular-nums">
                       {formatPercent(v.engagement_pct)}
                     </td>
-                    <td className="px-3 py-3 text-center">
+                    <td className="py-2.5 pl-2 pr-1 text-right">
                       <a
                         href={v.url}
                         target="_blank"
                         rel="noreferrer"
                         title="Open on YouTube"
-                        className="inline-flex rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                        className="inline-flex rounded p-1 text-[#52525B] transition hover:text-[#F3F3F5]"
                       >
-                        <ExternalLink className="h-3.5 w-3.5" />
+                        <ArrowUpRight className="h-3.5 w-3.5" />
                       </a>
                     </td>
                   </tr>
@@ -544,17 +524,17 @@ export function VideoExplorer({
             </table>
           </div>
 
-          {/* Pagination */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 bg-[#0c1220] px-4 py-3 text-xs text-slate-400">
+          {/* Minimal Pagination Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 text-[12px] text-[#71717A]">
             <div className="flex items-center gap-2">
-              <span>Rows per page:</span>
+              <span>Rows</span>
               <select
                 value={pageSize}
                 onChange={(e) => {
                   setPageSize(Number(e.target.value));
                   setPage(1);
                 }}
-                className="rounded border border-slate-700 bg-[#090d16] px-2 py-1 text-slate-200"
+                className="h-7 rounded-[5px] border border-white/[0.08] bg-[#111113] px-2 text-[12px] text-[#D4D4D8] outline-none"
               >
                 {[10, 25, 50, 100].map((n) => (
                   <option key={n} value={n}>
@@ -564,24 +544,25 @@ export function VideoExplorer({
               </select>
             </div>
             <div className="flex items-center gap-3">
-              <span className="tabular-nums">
-                Page <strong className="text-slate-200">{data.page}</strong> of{' '}
-                <strong className="text-slate-200">{data.total_pages}</strong>
+              <span className="font-mono text-[11.5px] tabular-nums">
+                {data.page} / {data.total_pages}
               </span>
               <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   disabled={data.page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 p-1.5 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-white/[0.08] bg-[#111113] text-[#D4D4D8] transition hover:border-white/[0.16] disabled:opacity-35"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
                 <button
+                  type="button"
                   disabled={data.page >= data.total_pages}
                   onClick={() => setPage((p) => Math.min(data.total_pages, p + 1))}
-                  className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 p-1.5 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-white/[0.08] bg-[#111113] text-[#D4D4D8] transition hover:border-white/[0.16] disabled:opacity-35"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>

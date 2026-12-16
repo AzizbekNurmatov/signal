@@ -2,14 +2,15 @@ import type { ReactNode } from 'react';
 import { AlertCircle, Inbox, Loader2 } from 'lucide-react';
 import { formatMultiplier } from '../utils/format';
 
+/** Minimal monochrome format tag — avoids loud rainbow pills */
 export function FormatBadge({ bucket }: { bucket: string }) {
   if (bucket === '<=180s') {
     return (
       <span
         title="Duration <= 180s (short-form/Shorts proxy; YouTube API does not expose an explicit Shorts flag)"
-        className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-300"
+        className="inline-flex items-center rounded-[4px] border border-white/[0.08] bg-white/[0.03] px-1.5 py-[1px] font-mono text-[10px] font-medium text-[#A1A1AA]"
       >
-        Short &le;3m
+        &le;3m
       </span>
     );
   }
@@ -17,19 +18,20 @@ export function FormatBadge({ bucket }: { bucket: string }) {
     return (
       <span
         title="Duration > 180s (long-form)"
-        className="inline-flex items-center rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300"
+        className="inline-flex items-center rounded-[4px] border border-white/[0.06] px-1.5 py-[1px] font-mono text-[10px] text-[#71717A]"
       >
-        Long-form
+        Long
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-0.5 text-[11px] font-medium text-slate-400">
-      Unknown
+    <span className="inline-flex items-center rounded-[4px] border border-white/[0.06] px-1.5 py-[1px] font-mono text-[10px] text-[#52525B]">
+      —
     </span>
   );
 }
 
+/** Restrained breakout multiplier — uses accent only for genuine outliers */
 export function BreakoutBadge({
   value,
   peerCount,
@@ -45,7 +47,7 @@ export function BreakoutBadge({
             ? `Needs >= 3 same-format channel peers (currently ${peerCount})`
             : 'Baseline unavailable'
         }
-        className="text-xs text-slate-500"
+        className="font-mono text-xs text-[#52525B]"
       >
         —
       </span>
@@ -54,10 +56,11 @@ export function BreakoutBadge({
   const strong = value >= 3;
   const elevated = value >= 1.5;
   const cls = strong
-    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+    ? 'border-[#818CF8]/30 bg-[#818CF8]/12 text-[#A5B4FC]'
     : elevated
-      ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300'
-      : 'border-slate-700 bg-slate-800/80 text-slate-300';
+      ? 'border-white/[0.10] bg-white/[0.04] text-[#E4E4E7]'
+      : 'border-transparent text-[#71717A]';
+
   return (
     <span
       title={
@@ -65,18 +68,126 @@ export function BreakoutBadge({
           ? `${formatMultiplier(value)} vs median of ${peerCount} same-format channel peers`
           : undefined
       }
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums ${cls}`}
+      className={`inline-flex items-center rounded-[4px] border px-1.5 py-[2px] font-mono text-[12px] font-medium tabular-nums ${cls}`}
     >
       {formatMultiplier(value)}
     </span>
   );
 }
 
-export function LoadingState({ label = 'Loading data...' }: { label?: string }) {
+/** Swiss-inspired typographic metric strip without card clutter or decorative icons */
+export interface MetricStripItem {
+  label: string;
+  value: string;
+  sub?: string;
+  emphasis?: 'default' | 'accent' | 'positive';
+}
+
+export function MetricStrip({
+  items,
+  columns = 4,
+}: {
+  items: MetricStripItem[];
+  columns?: 3 | 4;
+}) {
+  const gridCols =
+    columns === 3
+      ? 'grid-cols-1 sm:grid-cols-3'
+      : 'grid-cols-2 lg:grid-cols-4';
   return (
-    <div className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-xl border border-slate-800/80 bg-[#101726]/70 p-8 text-slate-400">
-      <Loader2 className="h-6 w-6 animate-spin text-cyan-400" />
-      <p className="text-sm">{label}</p>
+    <div
+      className={`grid ${gridCols} divide-y border-y border-white/[0.07] sm:divide-x sm:divide-y-0 sm:divide-white/[0.07]`}
+    >
+      {items.map((item) => {
+        const valColor =
+          item.emphasis === 'accent'
+            ? 'text-[#A5B4FC]'
+            : item.emphasis === 'positive'
+              ? 'text-[#34D399]'
+              : 'text-[#F3F3F5]';
+        return (
+          <div
+            key={item.label}
+            className="py-4 first:pl-0 sm:px-5 sm:first:pl-0 sm:last:pr-0"
+          >
+            <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+              {item.label}
+            </div>
+            <div
+              className={`mt-1.5 font-mono text-[24px] font-medium leading-none tracking-[-0.03em] tabular-nums ${valColor}`}
+            >
+              {item.value}
+            </div>
+            {item.sub && (
+              <div className="mt-1.5 truncate text-[12px] text-[#71717A]">{item.sub}</div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Unified segmented toggle control */
+export function SegmentedControl<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (next: T) => void;
+  options: { id: T; label: string }[];
+}) {
+  return (
+    <div className="inline-flex h-8 items-center rounded-[6px] border border-white/[0.08] bg-[#111113] p-[2px]">
+      {options.map((opt) => {
+        const active = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => onChange(opt.id)}
+            className={`h-full rounded-[4px] px-2.5 text-[12px] font-medium transition-colors ${
+              active
+                ? 'bg-white/[0.09] text-[#F3F3F5] shadow-[0_1px_2px_rgba(0,0,0,0.4)]'
+                : 'text-[#8A8A93] hover:text-[#D4D4D8]'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 className="text-[20px] font-medium tracking-[-0.025em] text-[#F3F3F5]">{title}</h1>
+        {description && (
+          <p className="mt-1 text-[13px] leading-relaxed text-[#8A8A93]">{description}</p>
+        )}
+      </div>
+      {actions && <div className="flex items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function LoadingState({ label = 'Loading...' }: { label?: string }) {
+  return (
+    <div className="flex min-h-[220px] flex-col items-center justify-center gap-2.5 border-y border-white/[0.06] py-12 text-[#71717A]">
+      <Loader2 className="h-4 w-4 animate-spin text-[#818CF8]" />
+      <p className="text-[12.5px]">{label}</p>
     </div>
   );
 }
@@ -89,15 +200,15 @@ export function ErrorBanner({
   onRetry?: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-950/30 px-4 py-3 text-sm text-rose-200">
-      <div className="flex items-center gap-2.5">
-        <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#F87171]/25 bg-[#F87171]/[0.06] px-3.5 py-2.5 text-[12.5px] text-[#FCA5A5]">
+      <div className="flex items-center gap-2">
+        <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#F87171]" />
         <span>{message}</span>
       </div>
       {onRetry && (
         <button
           onClick={onRetry}
-          className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-1 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20"
+          className="rounded-[4px] border border-[#F87171]/30 px-2.5 py-1 text-[11.5px] font-medium text-[#FECACA] transition hover:bg-[#F87171]/10"
         >
           Retry
         </button>
@@ -116,10 +227,10 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-800 bg-[#0d1320]/60 p-8 text-center">
-      <Inbox className="h-8 w-8 text-slate-600" />
-      <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
-      <p className="max-w-md text-xs text-slate-400">{description}</p>
+    <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 border-y border-white/[0.06] px-6 py-12 text-center">
+      <Inbox className="h-5 w-5 text-[#52525B]" />
+      <h3 className="text-[13.5px] font-medium text-[#E4E4E7]">{title}</h3>
+      <p className="max-w-md text-[12.5px] text-[#71717A]">{description}</p>
       {action && <div className="mt-2">{action}</div>}
     </div>
   );

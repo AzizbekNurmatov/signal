@@ -1,32 +1,91 @@
 @import "tailwindcss";
 
+:root {
+  /* Surfaces — neutral near-black & charcoal */
+  --bg-canvas: #0a0a0b;
+  --bg-sidebar: #0c0c0e;
+  --bg-surface: #111113;
+  --bg-elevated: #161619;
+  --bg-hover: rgba(255, 255, 255, 0.032);
+  --bg-active: rgba(255, 255, 255, 0.065);
+  --bg-glass: rgba(10, 10, 11, 0.78);
+
+  /* Borders — hairline white-alpha */
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Typography */
+  --text-primary: #f3f3f5;
+  --text-secondary: #a1a1aa;
+  --text-tertiary: #71717a;
+  --text-muted: #52525b;
+
+  /* Accent — single restrained muted indigo */
+  --accent: #818cf8;
+  --accent-bright: #a5b4fc;
+  --accent-subtle: rgba(129, 140, 248, 0.11);
+  --accent-border: rgba(129, 140, 248, 0.28);
+
+  /* Semantic analytical signals */
+  --signal-positive: #34d399;
+  --signal-danger: #f87171;
+  --signal-star: #eab308;
+
+  /* Radii & shadows */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
 @layer base {
+  html {
+    color-scheme: dark;
+  }
+
   body {
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #090d16;
-    color: #f1f5f9;
+    font-family: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  /* Native select dark styling */
+  select option {
+    background-color: #111113;
+    color: #f3f3f5;
+  }
 }
 
-/* Subtle custom scrollbars */
+/* Minimal dark scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b1120;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(255, 255, 255, 0.22);
 }
