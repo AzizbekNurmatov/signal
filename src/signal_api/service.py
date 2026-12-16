@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import math
 import sqlite3
 import threading
@@ -18,17 +17,35 @@ from typing import Any
 
 import pandas as pd
 
-from yt_analytics.analytics import load_metrics, validate
-from yt_analytics.api import APIError, YouTubeClient
+from yt_analytics.analytics import compute_video_snapshot_series, load_metrics, validate
+from yt_analytics.api import YouTubeClient
+from yt_analytics.config import (
+    load_compliance_config,
+    load_scheduler_config,
+    load_trend_thresholds,
+)
 from yt_analytics.db import connect, utcnow
-from yt_analytics.ingest import refresh as run_v1_refresh
+from yt_analytics.quota import get_quota_report
+from yt_analytics.scheduler import get_scheduler_status, run_collection
+from yt_analytics.trends import compute_niche_trends
 
 from .config import category_name, get_api_key
 
 VIDEO_SORT_COLUMNS = {
     "avg_views_per_hour",
     "interval_views_per_hour",
+    "recent_velocity_vph",
+    "previous_velocity_vph",
+    "velocity_ratio",
+    "view_acceleration",
+    "views_gained_latest",
+    "views_gained_24h",
+    "views_gained_7d",
+    "growth_pct_latest",
+    "growth_pct_24h",
+    "growth_pct_7d",
     "channel_relative_performance",
+    "age_adjusted_crp",
     "views_to_subscriber_ratio",
     "engagement_pct",
     "view_count",
@@ -37,6 +54,7 @@ VIDEO_SORT_COLUMNS = {
     "published_at",
     "duration_seconds",
     "age_hours",
+    "snapshot_count",
 }
 
 CHANNEL_SORT_COLUMNS = {
@@ -114,6 +132,23 @@ def _format_video_row(
         "baseline_peer_count": _clean_int(row.get("baseline_peer_count")) or 0,
         "baseline_median_avg_vph": _clean_value(row.get("baseline_median_avg_vph")),
         "channel_relative_performance": _clean_value(row.get("channel_relative_performance")),
+        "age_adjusted_peer_count": _clean_int(row.get("age_adjusted_peer_count")) or 0,
+        "age_adjusted_crp": _clean_value(row.get("age_adjusted_crp")),
+        "is_small_channel_breakout": bool(row.get("is_small_channel_breakout")),
+        "first_observed_at": _clean_value(row.get("first_observed_at")),
+        "observation_span_hours": _clean_value(row.get("observation_span_hours")),
+        "recent_velocity_vph": _clean_value(row.get("recent_velocity_vph")),
+        "previous_velocity_vph": _clean_value(row.get("previous_velocity_vph")),
+        "velocity_ratio": _clean_value(row.get("velocity_ratio")),
+        "view_acceleration": _clean_value(row.get("view_acceleration")),
+        "views_gained_latest": _clean_int(row.get("views_gained_latest")),
+        "views_gained_24h": _clean_int(row.get("views_gained_24h")),
+        "views_gained_7d": _clean_int(row.get("views_gained_7d")),
+        "growth_pct_latest": _clean_value(row.get("growth_pct_latest")),
+        "growth_pct_24h": _clean_value(row.get("growth_pct_24h")),
+        "growth_pct_7d": _clean_value(row.get("growth_pct_7d")),
+        "trend_classification": str(row.get("trend_classification") or "insufficient_data"),
+        "trend_reason": str(row.get("trend_reason") or ""),
         "snapshot_count": snapshot_counts.get(vid, 1),
         "watchlisted": wl is not None,
         "watchlist_notes": wl["notes"] if wl else None,
@@ -155,6 +190,8 @@ def _filter_videos_df(
     channel_id: str | None = None,
     watchlisted: bool | None = None,
     min_crp: float | None = None,
+    trend_classification: str | None = None,
+    small_channels_only: bool = False,
 ) -> pd.DataFrame:
     if df.empty:
         return df
@@ -167,6 +204,12 @@ def _filter_videos_df(
         filtered = filtered[filtered["channel_relative_performance"].notna()]
         if min_crp is not None:
             filtered = filtered[filtered["channel_relative_performance"] >= min_crp]
+
+    if trend_classification and trend_classification != "all":
+        filtered = filtered[filtered["trend_classification"] == trend_classification]
+
+    if small_channels_only:
+        filtered = filtered[filtered["is_small_channel_breakout"].fillna(False)]
 
     if q and q.strip():
         needle = q.strip().lower()
@@ -227,12 +270,15 @@ def query_videos(
     channel_id: str | None = None,
     watchlisted: bool | None = None,
     min_crp: float | None = None,
+    trend_classification: str | None = None,
+    small_channels_only: bool = False,
     sort_by: str | None = None,
     sort_dir: str = "desc",
     page: int = 1,
     page_size: int = 25,
+    allow_derived_metrics: bool | None = None,
 ) -> dict[str, Any]:
-    df = load_metrics(conn)
+    df = load_metrics(conn, allow_derived_metrics=allow_derived_metrics)
     snap_counts, wl_videos, sources_map = _aux_maps(conn)
     filtered = _filter_videos_df(
         df,
@@ -248,6 +294,8 @@ def query_videos(
         channel_id=channel_id,
         watchlisted=watchlisted,
         min_crp=min_crp,
+        trend_classification=trend_classification,
+        small_channels_only=small_channels_only,
     )
 
     interval_available_count = (
@@ -300,14 +348,56 @@ def query_videos(
     }
 
 
-def get_video_detail(conn: sqlite3.Connection, video_id: str) -> dict[str, Any] | None:
-    df = load_metrics(conn)
+def _compliance_payload(allow_derived_metrics: bool | None = None) -> dict[str, Any]:
+    cfg = load_compliance_config()
+    payload = cfg.to_dict()
+    if allow_derived_metrics is not None:
+        payload["allow_derived_metrics"] = allow_derived_metrics
+    return payload
+
+
+def _freshness_info(observed_at: str | None) -> dict[str, Any]:
+    stale_hours = load_scheduler_config().stale_data_hours
+    if not observed_at:
+        return {
+            "hours_since_last_observation": None,
+            "stale_threshold_hours": stale_hours,
+            "is_stale": True,
+        }
+    try:
+        obs_dt = pd.to_datetime(observed_at, utc=True).to_pydatetime()
+        hrs = round((datetime.now(timezone.utc) - obs_dt).total_seconds() / 3600.0, 2)
+        return {
+            "hours_since_last_observation": hrs,
+            "stale_threshold_hours": stale_hours,
+            "is_stale": hrs > stale_hours,
+        }
+    except ValueError:
+        return {
+            "hours_since_last_observation": None,
+            "stale_threshold_hours": stale_hours,
+            "is_stale": False,
+        }
+
+
+def get_video_detail(
+    conn: sqlite3.Connection,
+    video_id: str,
+    *,
+    allow_derived_metrics: bool | None = None,
+) -> dict[str, Any] | None:
+    df = load_metrics(conn, allow_derived_metrics=allow_derived_metrics)
     if df.empty:
         return None
     match = df[df["id"] == video_id]
     if match.empty:
         return None
 
+    derived_allowed = (
+        allow_derived_metrics
+        if allow_derived_metrics is not None
+        else load_compliance_config().allow_derived_metrics
+    )
     snap_counts, wl_videos, sources_map = _aux_maps(conn)
     video_data = _format_video_row(
         match.iloc[0].to_dict(), snap_counts, wl_videos, sources_map
@@ -323,39 +413,7 @@ def get_video_detail(conn: sqlite3.Connection, video_id: str) -> dict[str, Any] 
         """,
         (video_id,),
     ).fetchall()
-
-    snapshots: list[dict[str, Any]] = []
-    prev_dt: datetime | None = None
-    prev_views: int | None = None
-    for row in snap_rows:
-        obs_str = row["observed_at"]
-        obs_dt = pd.to_datetime(obs_str, utc=True).to_pydatetime()
-        views = row["view_count"]
-        delta_views: int | None = None
-        interval_hours: float | None = None
-        interval_vph: float | None = None
-        if prev_dt is not None:
-            hrs = (obs_dt - prev_dt).total_seconds() / 3600.0
-            if hrs > 0:
-                interval_hours = round(hrs, 4)
-                if views is not None and prev_views is not None:
-                    diff = views - prev_views
-                    delta_views = diff
-                    if diff >= 0:
-                        interval_vph = round(diff / hrs, 4)
-        snapshots.append(
-            {
-                "observed_at": obs_str,
-                "view_count": views,
-                "like_count": row["like_count"],
-                "comment_count": row["comment_count"],
-                "delta_views": delta_views,
-                "interval_hours": interval_hours,
-                "interval_views_per_hour": interval_vph,
-            }
-        )
-        prev_dt = obs_dt
-        prev_views = views
+    snapshots = compute_video_snapshot_series(snap_rows, allow_derived_metrics=derived_allowed)
 
     # Channel summary
     ch_row = conn.execute(
@@ -406,15 +464,200 @@ def get_video_detail(conn: sqlite3.Connection, video_id: str) -> dict[str, Any] 
         "channel": channel_summary,
         "snapshots": snapshots,
         "baseline_peers": peers,
+        "freshness": _freshness_info(video_data.get("observed_at")),
+        "compliance": _compliance_payload(allow_derived_metrics),
     }
 
 
-def _build_channels_list(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+def get_video_history(
+    conn: sqlite3.Connection,
+    video_id: str,
+    *,
+    allow_derived_metrics: bool | None = None,
+) -> dict[str, Any] | None:
+    detail = get_video_detail(conn, video_id, allow_derived_metrics=allow_derived_metrics)
+    if detail is None:
+        return None
+    video = detail["video"]
+    snapshots = detail["snapshots"]
+    return {
+        "video_id": video_id,
+        "title": video["title"],
+        "channel_id": video["channel_id"],
+        "channel_title": video["channel_title"],
+        "published_at": video["published_at"],
+        "first_observed_at": snapshots[0]["observed_at"] if snapshots else None,
+        "latest_observed_at": snapshots[-1]["observed_at"] if snapshots else None,
+        "snapshot_count": len(snapshots),
+        "observation_span_hours": video["observation_span_hours"],
+        "trend_classification": video["trend_classification"],
+        "trend_reason": video["trend_reason"],
+        "recent_velocity_vph": video["recent_velocity_vph"],
+        "previous_velocity_vph": video["previous_velocity_vph"],
+        "velocity_ratio": video["velocity_ratio"],
+        "view_acceleration": video["view_acceleration"],
+        "views_gained_24h": video["views_gained_24h"],
+        "views_gained_7d": video["views_gained_7d"],
+        "growth_pct_24h": video["growth_pct_24h"],
+        "growth_pct_7d": video["growth_pct_7d"],
+        "freshness": detail["freshness"],
+        "snapshots": snapshots,
+        "compliance": detail["compliance"],
+    }
+
+
+def query_trends(
+    conn: sqlite3.Connection,
+    *,
+    classification: str = "all",
+    scope: str = "discovered",
+    q: str | None = None,
+    category_id: str | None = None,
+    duration_bucket: str | None = None,
+    days: int | None = None,
+    sort_by: str | None = None,
+    sort_dir: str = "desc",
+    page: int = 1,
+    page_size: int = 25,
+    allow_derived_metrics: bool | None = None,
+) -> dict[str, Any]:
+    df = load_metrics(conn, allow_derived_metrics=allow_derived_metrics)
+    snap_counts, wl_videos, sources_map = _aux_maps(conn)
+
+    scoped = _filter_videos_df(
+        df,
+        wl_video_ids=set(wl_videos.keys()),
+        scope=scope,
+        q=q,
+        category_id=category_id,
+        duration_bucket=duration_bucket,
+        days=days,
+    )
+    classification_counts = (
+        {str(k): int(v) for k, v in scoped["trend_classification"].value_counts().to_dict().items()}
+        if not scoped.empty
+        else {}
+    )
+
+    if classification and classification != "all":
+        filtered = scoped[scoped["trend_classification"] == classification]
+    else:
+        filtered = scoped
+
+    effective_sort = sort_by
+    if not effective_sort or effective_sort not in VIDEO_SORT_COLUMNS:
+        if classification == "breakout":
+            effective_sort = "channel_relative_performance"
+        elif classification == "accelerating":
+            effective_sort = "view_acceleration"
+        elif classification == "declining":
+            effective_sort = "velocity_ratio"
+        else:
+            has_recent = (
+                int(filtered["recent_velocity_vph"].notna().sum()) if not filtered.empty else 0
+            )
+            effective_sort = "recent_velocity_vph" if has_recent > 0 else "avg_views_per_hour"
+
+    ascending = sort_dir.lower() == "asc"
+    if not filtered.empty:
+        filtered = filtered.sort_values(effective_sort, ascending=ascending, na_position="last")
+
+    total = len(filtered)
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    safe_page = max(1, min(page, total_pages))
+    start = (safe_page - 1) * page_size
+    page_df = filtered.iloc[start : start + page_size]
+
+    items = [
+        _format_video_row(rec, snap_counts, wl_videos, sources_map)
+        for rec in page_df.to_dict(orient="records")
+    ]
+    return {
+        "items": items,
+        "total": total,
+        "page": safe_page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "effective_sort": effective_sort,
+        "sort_dir": "asc" if ascending else "desc",
+        "classification": classification,
+        "classification_counts": classification_counts,
+        "thresholds": load_trend_thresholds().to_dict(),
+        "compliance": _compliance_payload(allow_derived_metrics),
+    }
+
+
+def query_breakouts(
+    conn: sqlite3.Connection,
+    *,
+    scope: str = "discovered",
+    small_channels_only: bool = False,
+    min_crp: float | None = None,
+    category_id: str | None = None,
+    duration_bucket: str | None = None,
+    q: str | None = None,
+    days: int | None = None,
+    sort_by: str = "channel_relative_performance",
+    sort_dir: str = "desc",
+    page: int = 1,
+    page_size: int = 25,
+    allow_derived_metrics: bool | None = None,
+) -> dict[str, Any]:
+    res = query_videos(
+        conn,
+        scope=scope,
+        view="breakout",
+        q=q,
+        category_id=category_id,
+        duration_bucket=duration_bucket,
+        days=days,
+        min_crp=min_crp,
+        small_channels_only=small_channels_only,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        page=page,
+        page_size=page_size,
+        allow_derived_metrics=allow_derived_metrics,
+    )
+    res["small_channels_only"] = small_channels_only
+    res["thresholds"] = load_trend_thresholds().to_dict()
+    res["compliance"] = _compliance_payload(allow_derived_metrics)
+    return res
+
+
+def get_niche_trends(
+    conn: sqlite3.Connection,
+    *,
+    allow_derived_metrics: bool | None = None,
+) -> dict[str, Any]:
+    derived_allowed = (
+        allow_derived_metrics
+        if allow_derived_metrics is not None
+        else load_compliance_config().allow_derived_metrics
+    )
+    df = load_metrics(conn, allow_derived_metrics=derived_allowed)
+    result = compute_niche_trends(
+        conn,
+        df,
+        category_resolver=category_name,
+        allow_derived_metrics=derived_allowed,
+    )
+    result["compliance"] = _compliance_payload(derived_allowed)
+    return result
+
+
+def get_quota_status(conn: sqlite3.Connection) -> dict[str, Any]:
+    return get_quota_report(conn)
+
+
+def _build_channels_list(
+    conn: sqlite3.Connection, *, allow_derived_metrics: bool | None = None
+) -> list[dict[str, Any]]:
     ch_rows = conn.execute("SELECT * FROM channels").fetchall()
     if not ch_rows:
         return []
 
-    df = load_metrics(conn)
+    df = load_metrics(conn, allow_derived_metrics=allow_derived_metrics)
     wl_channels = {
         r["channel_id"]: {"added_at": r["added_at"], "notes": r["notes"] or ""}
         for r in conn.execute("SELECT channel_id, added_at, notes FROM watchlist_channels")
@@ -504,8 +747,9 @@ def query_channels(
     sort_dir: str = "desc",
     page: int = 1,
     page_size: int = 25,
+    allow_derived_metrics: bool | None = None,
 ) -> dict[str, Any]:
-    items = _build_channels_list(conn)
+    items = _build_channels_list(conn, allow_derived_metrics=allow_derived_metrics)
 
     if q and q.strip():
         needle = q.strip().lower()
@@ -553,8 +797,13 @@ def query_channels(
     }
 
 
-def get_channel_detail(conn: sqlite3.Connection, channel_id: str) -> dict[str, Any] | None:
-    channels = _build_channels_list(conn)
+def get_channel_detail(
+    conn: sqlite3.Connection,
+    channel_id: str,
+    *,
+    allow_derived_metrics: bool | None = None,
+) -> dict[str, Any] | None:
+    channels = _build_channels_list(conn, allow_derived_metrics=allow_derived_metrics)
     channel = next((c for c in channels if c["id"] == channel_id), None)
     if channel is None:
         return None
@@ -586,6 +835,7 @@ def get_channel_detail(conn: sqlite3.Connection, channel_id: str) -> dict[str, A
         sort_dir="desc",
         page=1,
         page_size=100,
+        allow_derived_metrics=allow_derived_metrics,
     )
 
     return {
@@ -595,10 +845,16 @@ def get_channel_detail(conn: sqlite3.Connection, channel_id: str) -> dict[str, A
     }
 
 
-def get_overview(conn: sqlite3.Connection, db_path: Path) -> dict[str, Any]:
-    df = load_metrics(conn)
+def get_overview(
+    conn: sqlite3.Connection,
+    db_path: Path,
+    *,
+    allow_derived_metrics: bool | None = None,
+) -> dict[str, Any]:
+    df = load_metrics(conn, allow_derived_metrics=allow_derived_metrics)
     validation = validate(df)
     snap_counts, wl_videos, sources_map = _aux_maps(conn)
+    compliance = _compliance_payload(allow_derived_metrics)
 
     total_channels = int(conn.execute("SELECT COUNT(*) FROM channels").fetchone()[0])
     total_snapshots = int(conn.execute("SELECT COUNT(*) FROM video_snapshots").fetchone()[0])
@@ -630,7 +886,9 @@ def get_overview(conn: sqlite3.Connection, db_path: Path) -> dict[str, Any]:
             "category_breakdown": [],
             "top_trending": [],
             "top_breakout": [],
+            "trend_counts": {},
             "validation": validation,
+            "compliance": compliance,
         }
 
     discovered_df = df[df["discovered"] == 1]
@@ -723,7 +981,9 @@ def get_overview(conn: sqlite3.Connection, db_path: Path) -> dict[str, Any]:
         "category_breakdown": category_breakdown,
         "top_trending": top_trending,
         "top_breakout": top_breakout,
+        "trend_counts": validation.get("trend_counts", {}),
         "validation": validation,
+        "compliance": compliance,
     }
 
 
@@ -782,7 +1042,9 @@ def get_filters(conn: sqlite3.Connection, db_path: Path) -> dict[str, Any]:
 # --- Watchlist CRUD ---
 
 
-def get_watchlist(conn: sqlite3.Connection) -> dict[str, Any]:
+def get_watchlist(
+    conn: sqlite3.Connection, *, allow_derived_metrics: bool | None = None
+) -> dict[str, Any]:
     videos = query_videos(
         conn,
         scope="all",
@@ -791,6 +1053,7 @@ def get_watchlist(conn: sqlite3.Connection) -> dict[str, Any]:
         sort_dir="desc",
         page=1,
         page_size=200,
+        allow_derived_metrics=allow_derived_metrics,
     )["items"]
     channels = query_channels(
         conn,
@@ -799,6 +1062,7 @@ def get_watchlist(conn: sqlite3.Connection) -> dict[str, Any]:
         sort_dir="desc",
         page=1,
         page_size=200,
+        allow_derived_metrics=allow_derived_metrics,
     )["items"]
     return {"videos": videos, "channels": channels}
 
@@ -880,6 +1144,11 @@ def export_videos_csv(conn: sqlite3.Connection, **filters: Any) -> str:
         "baseline_peer_count",
         "baseline_median_avg_vph",
         "channel_relative_performance",
+        "recent_velocity_vph",
+        "view_acceleration",
+        "views_gained_24h",
+        "views_gained_7d",
+        "trend_classification",
         "snapshot_count",
         "url",
     ]
@@ -923,7 +1192,7 @@ def export_channels_csv(conn: sqlite3.Connection, **filters: Any) -> str:
 
 
 class RefreshManager:
-    """Runs V1 refresh in a background thread and records run status in SQLite."""
+    """Runs V3 locked refresh/cleanup in a background thread and reports collection monitoring."""
 
     def __init__(self, db_path: Path, client_factory=None):
         self.db_path = db_path
@@ -937,42 +1206,25 @@ class RefreshManager:
         return YouTubeClient(get_api_key())
 
     def get_status(self, conn: sqlite3.Connection) -> dict[str, Any]:
-        rows = conn.execute(
-            """
-            SELECT id, run_type, status, started_at, finished_at,
-                   videos_updated, channels_updated, message, api_calls_json
-            FROM collection_runs
-            ORDER BY id DESC
-            LIMIT 10
-            """
-        ).fetchall()
-        runs = []
-        for r in rows:
-            api_calls = {}
-            if r["api_calls_json"]:
-                try:
-                    api_calls = json.loads(r["api_calls_json"])
-                except ValueError:
-                    api_calls = {}
-            runs.append(
-                {
-                    "id": r["id"],
-                    "run_type": r["run_type"],
-                    "status": r["status"],
-                    "started_at": r["started_at"],
-                    "finished_at": r["finished_at"],
-                    "videos_updated": r["videos_updated"],
-                    "channels_updated": r["channels_updated"],
-                    "message": r["message"],
-                    "api_calls": api_calls,
-                }
-            )
+        status = get_scheduler_status(conn)
+        runs = status["recent_runs"][:10]
         latest = runs[0] if runs else None
         return {
-            "is_running": self._running,
+            "is_running": self._running or status["active_lock"] is not None,
             "api_key_configured": bool(get_api_key()) or self._client_factory is not None,
             "latest_run": latest,
             "history": runs,
+        }
+
+    def get_collection_monitoring(self, conn: sqlite3.Connection) -> dict[str, Any]:
+        status = get_scheduler_status(conn)
+        quota = get_quota_report(conn)
+        return {
+            **status,
+            "is_running": self._running or status["active_lock"] is not None,
+            "api_key_configured": bool(get_api_key()) or self._client_factory is not None,
+            "quota": quota["today"],
+            "compliance": quota["compliance"],
         }
 
     def trigger_refresh(self, *, synchronous: bool = False) -> dict[str, Any]:
@@ -981,71 +1233,19 @@ class RefreshManager:
                 return {"accepted": False, "message": "A refresh is already in progress."}
             self._running = True
 
-        started_at = utcnow()
-        conn = connect(self.db_path, prune_expired=False)
-        try:
-            with conn:
-                cur = conn.execute(
-                    """
-                    INSERT INTO collection_runs (run_type, status, started_at, message)
-                    VALUES ('refresh', 'running', ?, 'Refreshing tracked videos and channels...')
-                    """,
-                    (started_at,),
-                )
-                run_id = cur.lastrowid
-        finally:
-            conn.close()
+        result_holder: dict[str, Any] = {}
 
         def _worker() -> None:
-            w_conn = None
             try:
-                client = self._create_client()
-                w_conn = connect(self.db_path, prune_expired=True)
-                updated_videos = run_v1_refresh(client, w_conn)
-                ch_count = int(w_conn.execute("SELECT COUNT(*) FROM channels").fetchone()[0])
-                finished_at = utcnow()
-                with w_conn:
-                    w_conn.execute(
-                        """
-                        UPDATE collection_runs
-                        SET status = 'completed',
-                            finished_at = ?,
-                            videos_updated = ?,
-                            channels_updated = ?,
-                            message = ?,
-                            api_calls_json = ?
-                        WHERE id = ?
-                        """,
-                        (
-                            finished_at,
-                            updated_videos,
-                            ch_count,
-                            f"Refreshed {updated_videos} videos across {ch_count} channels.",
-                            json.dumps(dict(client.calls)),
-                            run_id,
-                        ),
-                    )
-            except (APIError, sqlite3.Error, OSError, ValueError) as exc:
-                finished_at = utcnow()
-                err_conn = w_conn or connect(self.db_path, prune_expired=False)
-                try:
-                    with err_conn:
-                        err_conn.execute(
-                            """
-                            UPDATE collection_runs
-                            SET status = 'failed',
-                                finished_at = ?,
-                                message = ?
-                            WHERE id = ?
-                            """,
-                            (finished_at, str(exc), run_id),
-                        )
-                finally:
-                    if w_conn is None:
-                        err_conn.close()
+                res = run_collection(
+                    self.db_path,
+                    mode="refresh",
+                    trigger_source="manual",
+                    client_factory=self._client_factory,
+                    api_key=get_api_key(),
+                )
+                result_holder.update(res)
             finally:
-                if w_conn is not None:
-                    w_conn.close()
                 with self._lock:
                     self._running = False
 
@@ -1056,8 +1256,20 @@ class RefreshManager:
                 status = self.get_status(check_conn)
             finally:
                 check_conn.close()
-            return {"accepted": True, "run_id": run_id, "status": status["latest_run"]}
+            return {
+                "accepted": not result_holder.get("locked", False),
+                "run_id": result_holder.get("run_id"),
+                "status": status["latest_run"],
+                "message": result_holder.get("message", "Refresh completed."),
+            }
 
         thread = threading.Thread(target=_worker, daemon=True)
         thread.start()
-        return {"accepted": True, "run_id": run_id, "message": "Refresh started."}
+        return {"accepted": True, "message": "Refresh started."}
+
+    def trigger_cleanup(self) -> dict[str, Any]:
+        return run_collection(
+            self.db_path,
+            mode="cleanup",
+            trigger_source="manual",
+        )

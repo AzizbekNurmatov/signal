@@ -16,6 +16,7 @@ import { CHART_TOOLTIP_STYLE, TOKENS } from '../design/tokens';
 import { formatCompact, formatDuration, formatRelativeAge, formatVph } from '../utils/format';
 import {
   BreakoutBadge,
+  ComplianceBanner,
   EmptyState,
   ErrorBanner,
   FormatBadge,
@@ -77,6 +78,8 @@ export function OverviewPage() {
           </>
         }
       />
+
+      <ComplianceBanner compliance={data.compliance} />
 
       {/* Unified Glass Metric Strip */}
       <MetricStrip

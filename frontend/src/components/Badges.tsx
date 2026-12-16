@@ -1,6 +1,83 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, Inbox, Loader2 } from 'lucide-react';
+import { AlertCircle, Inbox, Loader2, ShieldAlert } from 'lucide-react';
+import type { ComplianceInfo, TrendClassification } from '../types';
 import { formatMultiplier } from '../utils/format';
+
+const TREND_STYLES: Record<string, { label: string; cls: string }> = {
+  breakout: {
+    label: 'Breakout',
+    cls: 'border-[#4F46E5]/25 bg-[#4F46E5]/[0.09] text-[#4338CA]',
+  },
+  accelerating: {
+    label: 'Accelerating',
+    cls: 'border-[#059669]/25 bg-[#059669]/[0.09] text-[#047857]',
+  },
+  emerging: {
+    label: 'Emerging',
+    cls: 'border-[#0284C7]/25 bg-[#0284C7]/[0.08] text-[#0369A1]',
+  },
+  sustained: {
+    label: 'Sustained',
+    cls: 'border-slate-900/[0.12] bg-slate-900/[0.045] text-[#0F172A]',
+  },
+  declining: {
+    label: 'Declining',
+    cls: 'border-[#DC2626]/20 bg-[#FEF2F2] text-[#B91C1C]',
+  },
+  stable: {
+    label: 'Stable',
+    cls: 'border-slate-900/[0.08] bg-white/70 text-[#475569]',
+  },
+  insufficient_data: {
+    label: 'Insufficient',
+    cls: 'border-slate-900/[0.07] bg-slate-900/[0.025] text-[#94A3B8]',
+  },
+  disabled_by_compliance: {
+    label: 'Gated',
+    cls: 'border-[#D97706]/25 bg-[#FFFBEB] text-[#B45309]',
+  },
+};
+
+/** Deterministic V3 trend classification pill with transparent reason tooltip */
+export function TrendBadge({
+  classification,
+  reason,
+}: {
+  classification: TrendClassification;
+  reason?: string;
+}) {
+  const meta = TREND_STYLES[classification] ?? TREND_STYLES.insufficient_data;
+  return (
+    <span
+      title={reason || meta.label}
+      className={`inline-flex items-center rounded-[5px] border px-2 py-[2px] text-[11px] font-medium ${meta.cls}`}
+    >
+      {meta.label}
+    </span>
+  );
+}
+
+/** Shown when derived analytics are disabled by default YouTube API compliance gate */
+export function ComplianceBanner({ compliance }: { compliance?: ComplianceInfo | null }) {
+  if (!compliance || compliance.allow_derived_metrics) return null;
+  return (
+    <div className="flex items-start gap-2.5 rounded-[10px] border border-[#D97706]/25 bg-[#FFFBEB]/90 px-4 py-3 text-[12.5px] text-[#92400E]">
+      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+      <div>
+        <span className="font-semibold text-[#78350F]">
+          Derived analytics are disabled by default (compliance gate).
+        </span>{' '}
+        Raw YouTube counts and snapshots remain visible. To enable local velocity, acceleration,
+        breakout, and trend classifications for synthetic fixtures or an approved YouTube API
+        project, set{' '}
+        <code className="rounded bg-[#FDE68A]/50 px-1 py-0.5 font-mono text-[11.5px] text-[#78350F]">
+          YT_ALLOW_DERIVED_METRICS=true
+        </code>{' '}
+        (or start <code className="rounded bg-[#FDE68A]/50 px-1 py-0.5 font-mono text-[11.5px]">signal-api --allow-derived-metrics</code>).
+      </div>
+    </div>
+  );
+}
 
 /** Subtle monochrome format tag */
 export function FormatBadge({ bucket }: { bucket: string }) {

@@ -1,4 +1,4 @@
-"""FastAPI application for Signal V2 local research dashboard."""
+"""FastAPI application for Signal V3 local research & historical trend dashboard."""
 
 from __future__ import annotations
 
@@ -24,10 +24,15 @@ from .service import (
     export_videos_csv,
     get_channel_detail,
     get_filters,
+    get_niche_trends,
     get_overview,
+    get_quota_status,
     get_video_detail,
+    get_video_history,
     get_watchlist,
+    query_breakouts,
     query_channels,
+    query_trends,
     query_videos,
     remove_channel_from_watchlist,
     remove_video_from_watchlist,
@@ -38,21 +43,26 @@ class WatchlistPayload(BaseModel):
     notes: str = ""
 
 
-def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAPI:
+def create_app(
+    db_path: str | Path | None = None,
+    client_factory=None,
+    *,
+    allow_derived_metrics: bool | None = None,
+) -> FastAPI:
     resolved_db = resolve_db_path(db_path)
     refresh_manager = RefreshManager(resolved_db, client_factory=client_factory)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # Ensure schema exists and apply V1 30-day retention policy on startup.
+        # Ensure schema + V3 migrations exist and apply retention policy on startup.
         conn = connect(resolved_db, prune_expired=True)
         conn.close()
         yield
 
     app = FastAPI(
         title="Signal YouTube Research API",
-        version="2.0.0",
-        description="Local FastAPI backend serving V1 SQLite data and derived analytics.",
+        version="3.0.0",
+        description="Local FastAPI backend serving Signal V3 historical SQLite data and trend analytics.",
         lifespan=lifespan,
     )
 
@@ -81,11 +91,14 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
         try:
             videos = int(conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0])
             channels = int(conn.execute("SELECT COUNT(*) FROM channels").fetchone()[0])
+            snapshots = int(conn.execute("SELECT COUNT(*) FROM video_snapshots").fetchone()[0])
             return {
                 "status": "ok",
+                "version": "3.0.0",
                 "database": resolved_db.name,
                 "videos": videos,
                 "channels": channels,
+                "snapshots": snapshots,
             }
         finally:
             conn.close()
@@ -94,7 +107,7 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
     def overview() -> dict[str, Any]:
         conn = _open_read()
         try:
-            return get_overview(conn, resolved_db)
+            return get_overview(conn, resolved_db, allow_derived_metrics=allow_derived_metrics)
         finally:
             conn.close()
 
@@ -119,6 +132,8 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
         channel_id: str | None = Query(None),
         watchlisted: bool | None = Query(None),
         min_crp: float | None = Query(None, ge=0),
+        trend_classification: str | None = Query(None),
+        small_channels_only: bool = Query(False),
         sort_by: str | None = Query(None),
         sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
         page: int = Query(1, ge=1),
@@ -139,10 +154,13 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
                 channel_id=channel_id,
                 watchlisted=watchlisted,
                 min_crp=min_crp,
+                trend_classification=trend_classification,
+                small_channels_only=small_channels_only,
                 sort_by=sort_by,
                 sort_dir=sort_dir,
                 page=page,
                 page_size=page_size,
+                allow_derived_metrics=allow_derived_metrics,
             )
         finally:
             conn.close()
@@ -151,12 +169,108 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
     def video_detail(video_id: str) -> dict[str, Any]:
         conn = _open_read()
         try:
-            detail = get_video_detail(conn, video_id)
+            detail = get_video_detail(
+                conn, video_id, allow_derived_metrics=allow_derived_metrics
+            )
             if detail is None:
                 raise HTTPException(status_code=404, detail="Video not found")
             return detail
         finally:
             conn.close()
+
+    @app.get("/api/videos/{video_id}/history")
+    def video_history(video_id: str) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            history = get_video_history(
+                conn, video_id, allow_derived_metrics=allow_derived_metrics
+            )
+            if history is None:
+                raise HTTPException(status_code=404, detail="Video not found")
+            return history
+        finally:
+            conn.close()
+
+    # --- V3 Trend & Niche endpoints ---
+
+    @app.get("/api/trends")
+    def list_trends(
+        classification: str = Query(
+            "all",
+            pattern="^(all|emerging|accelerating|sustained|declining|breakout|stable|insufficient_data|disabled_by_compliance)$",
+        ),
+        scope: str = Query("discovered", pattern="^(discovered|all)$"),
+        q: str | None = Query(None),
+        category_id: str | None = Query(None),
+        duration_bucket: str | None = Query(None),
+        days: int | None = Query(None, ge=1, le=3650),
+        sort_by: str | None = Query(None),
+        sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(25, ge=1, le=200),
+    ) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return query_trends(
+                conn,
+                classification=classification,
+                scope=scope,
+                q=q,
+                category_id=category_id,
+                duration_bucket=duration_bucket,
+                days=days,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                page=page,
+                page_size=page_size,
+                allow_derived_metrics=allow_derived_metrics,
+            )
+        finally:
+            conn.close()
+
+    @app.get("/api/trends/breakouts")
+    def list_breakouts(
+        scope: str = Query("discovered", pattern="^(discovered|all)$"),
+        small_channels_only: bool = Query(False),
+        min_crp: float | None = Query(None, ge=0),
+        category_id: str | None = Query(None),
+        duration_bucket: str | None = Query(None),
+        q: str | None = Query(None),
+        days: int | None = Query(None, ge=1, le=3650),
+        sort_by: str = Query("channel_relative_performance"),
+        sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(25, ge=1, le=200),
+    ) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return query_breakouts(
+                conn,
+                scope=scope,
+                small_channels_only=small_channels_only,
+                min_crp=min_crp,
+                category_id=category_id,
+                duration_bucket=duration_bucket,
+                q=q,
+                days=days,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                page=page,
+                page_size=page_size,
+                allow_derived_metrics=allow_derived_metrics,
+            )
+        finally:
+            conn.close()
+
+    @app.get("/api/trends/niches")
+    def niche_trends() -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return get_niche_trends(conn, allow_derived_metrics=allow_derived_metrics)
+        finally:
+            conn.close()
+
+    # --- Channel endpoints ---
 
     @app.get("/api/channels")
     def list_channels(
@@ -177,6 +291,7 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
                 sort_dir=sort_dir,
                 page=page,
                 page_size=page_size,
+                allow_derived_metrics=allow_derived_metrics,
             )
         finally:
             conn.close()
@@ -185,7 +300,9 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
     def channel_detail(channel_id: str) -> dict[str, Any]:
         conn = _open_read()
         try:
-            detail = get_channel_detail(conn, channel_id)
+            detail = get_channel_detail(
+                conn, channel_id, allow_derived_metrics=allow_derived_metrics
+            )
             if detail is None:
                 raise HTTPException(status_code=404, detail="Channel not found")
             return detail
@@ -198,7 +315,7 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
     def watchlist() -> dict[str, Any]:
         conn = _open_read()
         try:
-            return get_watchlist(conn)
+            return get_watchlist(conn, allow_derived_metrics=allow_derived_metrics)
         finally:
             conn.close()
 
@@ -263,6 +380,7 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
         channel_id: str | None = Query(None),
         watchlisted: bool | None = Query(None),
         min_crp: float | None = Query(None, ge=0),
+        trend_classification: str | None = Query(None),
         sort_by: str | None = Query(None),
         sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
     ) -> PlainTextResponse:
@@ -281,8 +399,10 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
                 channel_id=channel_id,
                 watchlisted=watchlisted,
                 min_crp=min_crp,
+                trend_classification=trend_classification,
                 sort_by=sort_by,
                 sort_dir=sort_dir,
+                allow_derived_metrics=allow_derived_metrics,
             )
             return PlainTextResponse(
                 content=content,
@@ -307,6 +427,7 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
                 watchlisted=watchlisted,
                 sort_by=sort_by,
                 sort_dir=sort_dir,
+                allow_derived_metrics=allow_derived_metrics,
             )
             return PlainTextResponse(
                 content=content,
@@ -316,7 +437,7 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
         finally:
             conn.close()
 
-    # --- Manual refresh endpoints ---
+    # --- Collection monitoring, quota, and manual refresh endpoints ---
 
     @app.get("/api/refresh/status")
     def refresh_status() -> dict[str, Any]:
@@ -330,6 +451,26 @@ def create_app(db_path: str | Path | None = None, client_factory=None) -> FastAP
     def trigger_refresh() -> dict[str, Any]:
         return refresh_manager.trigger_refresh(synchronous=False)
 
+    @app.get("/api/collection/status")
+    def collection_status() -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return refresh_manager.get_collection_monitoring(conn)
+        finally:
+            conn.close()
+
+    @app.post("/api/collection/cleanup")
+    def trigger_cleanup() -> dict[str, Any]:
+        return refresh_manager.trigger_cleanup()
+
+    @app.get("/api/quota")
+    def quota_status() -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return get_quota_status(conn)
+        finally:
+            conn.close()
+
     return app
 
 
@@ -337,10 +478,20 @@ app = create_app()
 
 
 def run() -> None:
-    parser = argparse.ArgumentParser(description="Run the Signal V2 local FastAPI server")
+    parser = argparse.ArgumentParser(description="Run the Signal V3 local FastAPI server")
     parser.add_argument("--db", help="Optional SQLite database path override")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--allow-derived-metrics",
+        action="store_true",
+        default=None,
+        help="Explicitly enable derived analytics (for synthetic fixtures or approved projects)",
+    )
     args = parser.parse_args()
-    target_app = create_app(db_path=args.db) if args.db else app
+    target_app = (
+        create_app(db_path=args.db, allow_derived_metrics=args.allow_derived_metrics)
+        if (args.db or args.allow_derived_metrics is not None)
+        else app
+    )
     uvicorn.run(target_app, host=args.host, port=args.port)

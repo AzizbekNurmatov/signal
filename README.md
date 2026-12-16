@@ -1,178 +1,130 @@
-# Signal — YouTube Research & Trend Analytics (V2)
+# Signal — YouTube Historical Tracking & Trend Intelligence (V3)
 
-Signal is a local-first YouTube content research and trend analytics tool. It pairs the **V1 Python/SQLite ingestion and analytical foundation** (`yt_analytics`) with a **V2 FastAPI backend** (`signal_api`) and a **React + TypeScript + Vite research dashboard** (`frontend`).
+Signal is a local-first YouTube analytics and trend detection platform built on **Python, SQLite, FastAPI, and React**. V3 evolves Signal from static video discovery into a continuous historical tracking system capable of scheduled snapshot collection, observed velocity/acceleration analytics, deterministic trend classification, niche intelligence, and API quota/compliance management.
 
-Everything runs locally with SQLite. Normal dashboard browsing reads strictly from your local database without consuming YouTube Data API quota.
+Everything runs locally with SQLite — no Redis, Celery, Airflow, PostgreSQL, or Docker required.
+
+---
 
 ## Quick Start (Local)
 
-Use Python **3.11+** and Node.js **20+**. Run commands from the `yt-foundation/` directory (the folder containing `pyproject.toml`).
+Use Python **3.11+** and Node.js **20+**. Run commands from `yt-foundation/`.
 
-### 1. Python environment & backend install
+### 1. Python & Frontend Setup
 
 ```bash
 python -m venv .venv
-```
-
-Activate on **Windows PowerShell**:
-
-```powershell
+# Windows PowerShell:
 .venv\Scripts\Activate.ps1
-```
-
-Activate on **macOS / Linux**:
-
-```bash
+# macOS / Linux:
 source .venv/bin/activate
-```
 
-Install the package with dev dependencies:
-
-```bash
 python -m pip install -e ".[dev,notebook]"
+cd frontend && npm install && cd ..
 ```
 
-### 2. Frontend dependencies
+### 2. Populate Data (Synthetic Demo or Live YouTube API)
+
+**Option A — Isolated Synthetic V3 Demo (no API key required):**
 
 ```bash
-cd frontend
-npm install
-cd ..
+yt demo --v3
+yt --db data/demo.sqlite trends --allow-derived-metrics
 ```
 
-### 3. Populate data (Demo or Real YouTube API)
+**Option B — Live YouTube Data API v3:**
 
-**Option A — Synthetic Demo (no API key required):**
-
-```bash
-yt demo
-yt --db data/demo.sqlite analyze
-```
-
-**Option B — Real YouTube Data API v3:**
-
-1. Enable **YouTube Data API v3** in [Google Cloud Console](https://console.cloud.google.com/) and create an API key restricted to YouTube Data API v3.
-2. Copy `.env.example` to `.env` and set `YOUTUBE_API_KEY=your_key_here`. Keep `.env` private (excluded from Git).
-3. Run discovery to collect videos, channels, and channel baselines:
+1. Copy `.env.example` to `.env` and set `YOUTUBE_API_KEY=your_key_here`.
+2. Initialize and run discovery + prioritized refreshes:
 
 ```bash
 yt init
-yt discover --query "space exploration" --days 30 --pages 1 --baseline-size 10
-yt analyze
+yt collect --mode discover --query "space exploration" --days 14
+yt collect --mode refresh
 ```
 
-### 4. Run the Signal V2 Dashboard
+### 3. Run the Independent Scheduler (Optional)
 
-Start the FastAPI backend (Terminal 1):
+Run recurring collection independently of the FastAPI server or React UI (defaults: refresh every 6h, discover every 12h, cleanup every 24h):
+
+```bash
+# Continuous lightweight scheduler loop
+yt schedule
+
+# Or run due jobs once and exit (for OS cron / Windows Task Scheduler)
+yt schedule --once
+```
+
+### 4. Start the Dashboard
+
+Terminal 1 (FastAPI backend):
 
 ```bash
 signal-api
-# Or target the synthetic demo database:
-signal-api --db data/demo.sqlite
+# Or on the isolated synthetic demo database with derived analytics enabled:
+signal-api --db data/demo.sqlite --allow-derived-metrics
 ```
 
-Start the Vite frontend (Terminal 2):
+Terminal 2 (Vite React frontend):
 
 ```bash
 cd frontend
 npm run dev
 ```
 
-Open **http://localhost:5173** in your browser. Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
+Open **http://localhost:5173** in your browser.
 
 ---
 
-## What Is Included in V2
+## What's New in V3
 
-### V2.1 — Backend & Data Foundation (`src/signal_api/`)
-- Lightweight **FastAPI** backend serving your existing SQLite database (`data/youtube.sqlite` by default, or `YT_DATABASE_PATH` / `--db`).
-- Reuses `yt_analytics.analytics.load_metrics()` and `yt_analytics.ingest.refresh()` directly — no duplicated metric formulas.
-- Additive SQLite tables (`watchlist_videos`, `watchlist_channels`, `collection_runs`) alongside all V1 tables (`videos`, `channels`, `video_snapshots`, `channel_snapshots`, `discoveries`, `baseline_members`).
-- REST endpoints for overview KPIs, filter metadata, paginated/filterable videos (All / Trending / Breakout), video detail with historical snapshots & baseline peers, channels list & detail, persistent watchlist CRUD, filtered CSV exports, and asynchronous manual refresh.
-
-### V2.2 — Signal Research Dashboard (`frontend/`)
-- **Overview**: KPI summary cards, category distribution chart, format split (`<=180s` short-form proxy vs `>180s` long-form), and top breakout/velocity previews.
-- **Trending**: Velocity explorer that automatically prioritizes **Observed Interval VPH** (`interval_views_per_hour`) when multiple snapshots exist and clearly labels **Lifetime Avg VPH** (`avg_views_per_hour`) otherwise.
-- **Breakout**: Outlier explorer ranked by `channel_relative_performance` against >=3 same-channel, same-duration-bucket recent upload peers.
-- **Channels & Channel Detail**: Creator comparison table, channel snapshot history chart, and tracked videos breakdown.
-- **Video Detail**: Full metadata, direct YouTube link, all V1 metrics with explicit null/insufficient-data handling, observed snapshot history chart, and channel baseline peers table.
-- Full search, scope toggle (Discovered vs All incl. Baselines), format filter, category filter, date ranges, sorting, and pagination.
-
-### V2.3 — Research Tools & Enhancements
-- **Persistent Watchlist**: Star videos and channels with optional research notes stored in SQLite.
-- **CSV Export**: Export filtered video, channel, or watchlist datasets directly from the dashboard.
-- **Manual Refresh**: Trigger the V1 `refresh` pipeline from the top bar, monitor live run status, and automatically update dashboard views upon completion.
-- **Snapshot History Charts**: Plot actual observed view/channel trajectories when 2+ snapshots exist, without fabricating history when only 1 snapshot is present.
+- **Scheduled Ingestion & Locking (`yt_analytics/scheduler.py`)**: Independently runnable `yt schedule` loop separating tracked-video refresh (default 6h) from new-video discovery (default 12h). Prioritizes watchlisted videos/channels, recently published uploads, and actively performing videos. Uses SQLite `collection_locks` to prevent overlapping runs across CLI, scheduler, and FastAPI.
+- **Additive Historical Schema (`yt_analytics/db.py`)**: Non-destructive migrations extending `collection_runs` (duration, records processed, snapshots added, errors, quota used, trigger source) and adding `api_quota_usage`, `scheduler_state`, `collection_locks`, and time-series indexes. Historical snapshots use `INSERT OR IGNORE` so prior observations are never overwritten.
+- **Historical Analytics Engine (`yt_analytics/analytics.py`)**: Computes observed interval velocity (`recent_velocity_vph`), previous interval velocity, velocity ratio, view acceleration (`view_acceleration`), 24h/7d observed view gains and growth %, age-comparable channel baselines, and small-channel breakout flags — strictly from real snapshots without fabricating missing history.
+- **Deterministic Trend Detection & Niche Intelligence (`yt_analytics/trends.py`)**: Transparent, configurable classifications (`breakout`, `accelerating`, `emerging`, `sustained`, `declining`, `stable`, `insufficient_data`) plus category and discovery-topic trend rollups with sample-size warnings and sample-composition separation.
+- **Quota Accounting & Compliance Gates (`yt_analytics/quota.py`, `yt_analytics/config.py`)**: Separate daily budgets for the general quota pool (default 8,000/day) and the dedicated `search.list` bucket (default 80/day), midnight Pacific Time reset tracking, failed-request accounting, graceful quota exhaustion handling, default 30-day retention cap, and default-off compliance gating (`YT_ALLOW_DERIVED_METRICS=false`, `YT_ALLOW_EXTENDED_RETENTION=false`).
+- **New API Endpoints**: `/api/trends`, `/api/trends/breakouts`, `/api/trends/niches`, `/api/videos/{id}/history`, `/api/collection/status`, `/api/collection/cleanup`, `/api/quota`.
+- **Frontend V3 Views**: Enhanced **Trends** view with classification tabs & velocity/acceleration columns, **Video Detail** dual historical charts (Cumulative Views + Interval Views Gained & Observed Velocity) with staleness & compliance banners, **Niches** intelligence page, and **Monitor** page for scheduler status, daily quota bars, runs/failures, and retention cleanup.
 
 ---
 
-## V1 CLI Reference (Preserved)
-
-All V1 CLI workflows remain intact:
+## CLI Reference (`yt`)
 
 ```bash
-# Broad category discovery (Science & Technology)
-yt discover --category 28 --order viewCount --days 14
+# V3 Commands
+yt collect --mode refresh               # Single locked prioritized refresh
+yt collect --mode discover --query ai   # Single locked discovery run
+yt collect --mode both                  # Refresh then discover
+yt schedule                             # Start continuous independent scheduler
+yt schedule --once                      # Execute due jobs once and exit
+yt trends --classification emerging     # Inspect trend classifications
+yt trends --niches                      # Inspect category & discovery-topic rollups
+yt quota                                # Daily quota usage, search bucket, recent runs
+yt cleanup                              # Enforce retention policy and prune expired rows
 
-# Region mostPopular chart
-yt discover --region US
-
-# Refresh tracked videos/channels later to accumulate interval observations
+# Preserved V1 Commands
+yt init
+yt demo [--v3]
+yt categories
+yt discover --query "space exploration" --days 14
 yt refresh
-yt analyze --sort interval_views_per_hour
-
-# Export via CLI
-yt analyze --sort channel_relative_performance --csv exports/videos.csv
-
-# Prune observations/metadata older than 30 days
+yt analyze --sort recent_velocity_vph
 yt prune
 ```
 
-Metric definitions and caveats are documented in [docs/METRICS.md](docs/METRICS.md).
+---
 
-## Project Layout
+## Compliance, Quotas & Known Limitations
 
-```text
-src/
-  yt_analytics/       V1 ingestion, SQLite schema, Pandas analytics, CLI
-    api.py
-    db.py
-    ingest.py
-    analytics.py
-    demo.py
-    cli.py
-  signal_api/         V2 FastAPI backend
-    config.py
-    service.py
-    app.py
-frontend/             V2 React + TypeScript + Vite dashboard
-  src/
-    api.ts
-    types.ts
-    components/
-    pages/
-    utils/
-notebooks/01_explore.ipynb
-docs/METRICS.md
-tests/
-  test_pipeline.py    V1 ingestion & analytics tests
-  test_api.py         V2 FastAPI & watchlist/export/refresh tests
-```
+- **Default Compliance Gates**: `YT_ALLOW_DERIVED_METRICS` and `YT_ALLOW_EXTENDED_RETENTION` default to `false`. Standard YouTube Data API data is pruned after at most **30 calendar days** (`YT_RETENTION_DAYS <= 30`). Do not enable derived metrics or extended retention on live YouTube data without reviewing and obtaining approval under Google's [Developer Policies](https://developers.google.com/youtube/terms/developer-policies) and [Derived Metrics Policy](https://developers.google.com/youtube/terms/derived-metrics-policy).
+- **Local Exploratory Metrics**: All calculated velocities, accelerations, breakout multiples, and trend labels are local estimates — not official YouTube Analytics.
+- **No Shorts Flag**: YouTube Data API v3 does not expose a guaranteed Shorts flag; `<=180s` is used as a duration proxy.
+- **Dataset Scope**: Niche and trend metrics reflect only videos tracked in your local SQLite database, not the entirety of YouTube.
+- **Testing & Linting**:
+  ```bash
+  ruff check .
+  pytest -q
+  cd frontend && npm run build
+  ```
 
-## Testing & Linting
-
-```bash
-# Python linting & unit/API tests
-ruff check .
-pytest -q
-
-# Frontend TypeScript check & production build
-cd frontend
-npm run build
-```
-
-## Privacy, Quotas & Retention
-
-- `.env`, `data/`, `exports/`, `*.sqlite`, and `frontend/node_modules/` are excluded from Git. Never commit API keys or live API exports.
-- Public API data older than 30 days is pruned on database startup/refresh in accordance with the V1 retention policy (`yt prune`).
-- Before using derived metrics with live API data, review Google's [derived-metrics policy](https://developers.google.com/youtube/terms/derived-metrics-policy) and [YouTube Developer Policies](https://developers.google.com/youtube/terms/developer-policies).
+See [docs/METRICS.md](docs/METRICS.md) for all formulas, thresholds, and caveats.

@@ -1,21 +1,33 @@
-"""Latest metadata plus timestamped observations; public API data expires after 30 days."""
+"""Latest metadata plus immutable timestamped observations and V3 operational tables.
 
+Public API data expires after at most 30 days by default unless extended retention is explicitly
+authorized via ComplianceConfig.
+"""
+
+from __future__ import annotations
+
+import logging
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import isodate
 
+from .config import ComplianceConfig, load_compliance_config
 
-def utcnow():
+logger = logging.getLogger(__name__)
+
+
+def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def duration_seconds(value):
+def duration_seconds(value: str | None) -> int | None:
     return int(isodate.parse_duration(value).total_seconds()) if value else None
 
 
-def number(stats, key):
+def number(stats: dict[str, Any], key: str) -> int | None:
     return int(stats[key]) if key in stats else None
 
 
@@ -33,21 +45,30 @@ CREATE TABLE IF NOT EXISTS videos (
  fetched_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_videos_channel ON videos(channel_id);
+CREATE INDEX IF NOT EXISTS idx_videos_published ON videos(published_at);
+CREATE INDEX IF NOT EXISTS idx_videos_category ON videos(category_id);
 CREATE TABLE IF NOT EXISTS video_snapshots (
  video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
  observed_at TEXT NOT NULL, view_count INTEGER, like_count INTEGER, comment_count INTEGER,
  PRIMARY KEY(video_id, observed_at)
 );
+CREATE INDEX IF NOT EXISTS idx_video_snapshots_video_time
+ ON video_snapshots(video_id, observed_at);
+CREATE INDEX IF NOT EXISTS idx_video_snapshots_time
+ ON video_snapshots(observed_at);
 CREATE TABLE IF NOT EXISTS channel_snapshots (
  channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
  observed_at TEXT NOT NULL, subscriber_count INTEGER, view_count INTEGER, video_count INTEGER,
  PRIMARY KEY(channel_id, observed_at)
 );
+CREATE INDEX IF NOT EXISTS idx_channel_snapshots_channel_time
+ ON channel_snapshots(channel_id, observed_at);
 CREATE TABLE IF NOT EXISTS discoveries (
  video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
  source TEXT NOT NULL, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
  PRIMARY KEY(video_id, source)
 );
+CREATE INDEX IF NOT EXISTS idx_discoveries_source ON discoveries(source);
 CREATE TABLE IF NOT EXISTS baseline_members (
  channel_id TEXT NOT NULL, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
  sampled_at TEXT NOT NULL, PRIMARY KEY(channel_id, video_id)
@@ -71,37 +92,206 @@ CREATE TABLE IF NOT EXISTS collection_runs (
  videos_updated INTEGER,
  channels_updated INTEGER,
  message TEXT,
- api_calls_json TEXT
+ api_calls_json TEXT,
+ duration_seconds REAL,
+ records_processed INTEGER,
+ snapshots_added INTEGER,
+ errors_json TEXT,
+ estimated_quota_units INTEGER DEFAULT 0,
+ search_calls_used INTEGER DEFAULT 0,
+ trigger_source TEXT DEFAULT 'manual'
+);
+CREATE INDEX IF NOT EXISTS idx_collection_runs_started ON collection_runs(started_at);
+CREATE TABLE IF NOT EXISTS api_quota_usage (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ occurred_at TEXT NOT NULL,
+ quota_date TEXT NOT NULL,
+ run_id INTEGER REFERENCES collection_runs(id) ON DELETE SET NULL,
+ endpoint TEXT NOT NULL,
+ request_count INTEGER NOT NULL DEFAULT 1,
+ estimated_units INTEGER NOT NULL DEFAULT 0,
+ search_calls INTEGER NOT NULL DEFAULT 0,
+ status_code INTEGER,
+ success INTEGER NOT NULL DEFAULT 1,
+ error_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_api_quota_date_endpoint
+ ON api_quota_usage(quota_date, endpoint);
+CREATE INDEX IF NOT EXISTS idx_api_quota_occurred
+ ON api_quota_usage(occurred_at);
+CREATE TABLE IF NOT EXISTS scheduler_state (
+ job_name TEXT PRIMARY KEY,
+ last_run_at TEXT,
+ last_success_at TEXT,
+ next_run_at TEXT,
+ last_status TEXT,
+ last_error TEXT,
+ interval_hours REAL,
+ pid INTEGER,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collection_locks (
+ lock_name TEXT PRIMARY KEY,
+ owner TEXT NOT NULL,
+ acquired_at TEXT NOT NULL,
+ expires_at TEXT NOT NULL
 );
 """
 
+_COLLECTION_RUN_ADDITIVE_COLUMNS: dict[str, str] = {
+    "duration_seconds": "REAL",
+    "records_processed": "INTEGER",
+    "snapshots_added": "INTEGER",
+    "errors_json": "TEXT",
+    "estimated_quota_units": "INTEGER DEFAULT 0",
+    "search_calls_used": "INTEGER DEFAULT 0",
+    "trigger_source": "TEXT DEFAULT 'manual'",
+}
 
-def connect(path, *, prune_expired=True):
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Apply additive, non-destructive V3 migrations to an existing V1/V2 SQLite database."""
+    conn.executescript(SCHEMA)
+    existing_cols = {
+        row["name"] for row in conn.execute("PRAGMA table_info(collection_runs)").fetchall()
+    }
+    with conn:
+        for col_name, col_def in _COLLECTION_RUN_ADDITIVE_COLUMNS.items():
+            if col_name not in existing_cols:
+                conn.execute(f"ALTER TABLE collection_runs ADD COLUMN {col_name} {col_def}")
+
+
+def connect(
+    path: str | Path,
+    *,
+    prune_expired: bool = True,
+    compliance: ComplianceConfig | None = None,
+) -> sqlite3.Connection:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=15.0)
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
+    conn.execute("PRAGMA foreign_keys=ON;")
+    migrate(conn)
     if prune_expired:
-        prune(conn)
+        prune(conn, compliance=compliance)
     return conn
 
 
-def prune(conn, now=None):
-    cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=30)).isoformat()
+def prune(
+    conn: sqlite3.Connection,
+    now: datetime | None = None,
+    *,
+    retention_days: int | None = None,
+    compliance: ComplianceConfig | None = None,
+) -> dict[str, int]:
+    """Delete stored API data older than the effective compliance retention window."""
+    cfg = compliance or load_compliance_config()
+    if retention_days is not None:
+        effective_days = max(1, int(retention_days))
+        if not cfg.allow_extended_retention and effective_days > 30:
+            logger.warning(
+                "Requested retention_days=%s exceeds standard 30-day limit without "
+                "YT_ALLOW_EXTENDED_RETENTION=true; clamping to 30 days.",
+                effective_days,
+            )
+            effective_days = 30
+    else:
+        effective_days = cfg.effective_retention_days
+        if cfg.retention_capped:
+            logger.warning(
+                "YT_RETENTION_DAYS=%s capped to %s days because YT_ALLOW_EXTENDED_RETENTION is false.",
+                cfg.requested_retention_days,
+                effective_days,
+            )
+
+    ref_now = now or datetime.now(timezone.utc)
+    cutoff = (ref_now - timedelta(days=effective_days)).isoformat()
+    deleted: dict[str, int] = {}
     with conn:
         for table in ("video_snapshots", "channel_snapshots"):
-            conn.execute(f"DELETE FROM {table} WHERE observed_at < ?", (cutoff,))
-        conn.execute("DELETE FROM discoveries WHERE last_seen_at < ?", (cutoff,))
-        conn.execute("DELETE FROM baseline_members WHERE sampled_at < ?", (cutoff,))
-        conn.execute("DELETE FROM videos WHERE fetched_at < ?", (cutoff,))
-        conn.execute("DELETE FROM channels WHERE fetched_at < ?", (cutoff,))
+            cur = conn.execute(f"DELETE FROM {table} WHERE observed_at < ?", (cutoff,))
+            deleted[table] = cur.rowcount
+        cur = conn.execute("DELETE FROM discoveries WHERE last_seen_at < ?", (cutoff,))
+        deleted["discoveries"] = cur.rowcount
+        cur = conn.execute("DELETE FROM baseline_members WHERE sampled_at < ?", (cutoff,))
+        deleted["baseline_members"] = cur.rowcount
+        cur = conn.execute("DELETE FROM videos WHERE fetched_at < ?", (cutoff,))
+        deleted["videos"] = cur.rowcount
+        cur = conn.execute("DELETE FROM channels WHERE fetched_at < ?", (cutoff,))
+        deleted["channels"] = cur.rowcount
+        cur = conn.execute("DELETE FROM api_quota_usage WHERE occurred_at < ?", (cutoff,))
+        deleted["api_quota_usage"] = cur.rowcount
+    return deleted
+
+
+def acquire_lock(
+    conn: sqlite3.Connection,
+    lock_name: str,
+    owner: str,
+    *,
+    ttl_seconds: int = 1800,
+    now: datetime | None = None,
+) -> bool:
+    """Acquire a named SQLite lock if free or expired. Returns True if acquired."""
+    ref_now = now or datetime.now(timezone.utc)
+    now_iso = ref_now.isoformat()
+    expires_iso = (ref_now + timedelta(seconds=ttl_seconds)).isoformat()
+    with conn:
+        conn.execute(
+            "DELETE FROM collection_locks WHERE lock_name = ? AND expires_at <= ?",
+            (lock_name, now_iso),
+        )
+        cur = conn.execute(
+            """
+            INSERT OR IGNORE INTO collection_locks (lock_name, owner, acquired_at, expires_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (lock_name, owner, now_iso, expires_iso),
+        )
+        return cur.rowcount == 1
+
+
+def release_lock(conn: sqlite3.Connection, lock_name: str, owner: str | None = None) -> None:
+    """Release a named SQLite lock (optionally scoped to owner)."""
+    with conn:
+        if owner is not None:
+            conn.execute(
+                "DELETE FROM collection_locks WHERE lock_name = ? AND owner = ?",
+                (lock_name, owner),
+            )
+        else:
+            conn.execute("DELETE FROM collection_locks WHERE lock_name = ?", (lock_name,))
+
+
+def get_active_lock(
+    conn: sqlite3.Connection, lock_name: str, *, now: datetime | None = None
+) -> dict[str, Any] | None:
+    now_iso = (now or datetime.now(timezone.utc)).isoformat()
+    row = conn.execute(
+        """
+        SELECT lock_name, owner, acquired_at, expires_at
+        FROM collection_locks
+        WHERE lock_name = ? AND expires_at > ?
+        """,
+        (lock_name, now_iso),
+    ).fetchone()
+    return dict(row) if row else None
 
 
 def save(
-    conn, videos, channels, observed_at=None, discovery_ids=(), source="manual", baseline=None
-):
+    conn: sqlite3.Connection,
+    videos: list[dict[str, Any]],
+    channels: list[dict[str, Any]],
+    observed_at: str | None = None,
+    discovery_ids: Any = (),
+    source: str = "manual",
+    baseline: dict[str, list[str]] | None = None,
+) -> dict[str, int]:
+    """Persist latest video/channel metadata and immutable historical snapshots transactionally."""
     stamp = observed_at or utcnow()
+    video_snaps_added = 0
+    channel_snaps_added = 0
     with conn:
         for item in channels:
             s, stats = item["snippet"], item.get("statistics", {})
@@ -125,10 +315,12 @@ def save(
                     stamp,
                 ),
             )
-            conn.execute(
-                "INSERT OR REPLACE INTO channel_snapshots VALUES(?,?,?,?,?)",
+            # Historical snapshots are append-only: INSERT OR IGNORE preserves prior observations.
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO channel_snapshots VALUES(?,?,?,?,?)",
                 (item["id"], stamp, subs, number(stats, "viewCount"), number(stats, "videoCount")),
             )
+            channel_snaps_added += cur.rowcount
         for item in videos:
             s, stats = item["snippet"], item.get("statistics", {})
             thumbs = s.get("thumbnails", {})
@@ -156,8 +348,9 @@ def save(
                     stamp,
                 ),
             )
-            conn.execute(
-                "INSERT OR REPLACE INTO video_snapshots VALUES(?,?,?,?,?)",
+            # Historical snapshots are append-only: INSERT OR IGNORE preserves prior observations.
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO video_snapshots VALUES(?,?,?,?,?)",
                 (
                     item["id"],
                     stamp,
@@ -166,6 +359,7 @@ def save(
                     number(stats, "commentCount"),
                 ),
             )
+            video_snaps_added += cur.rowcount
         saved = {item["id"] for item in videos}
         for vid in set(discovery_ids) & saved:
             conn.execute(
@@ -177,3 +371,9 @@ def save(
             conn.execute("DELETE FROM baseline_members WHERE channel_id=?", (channel_id,))
             for vid in set(ids) & saved:
                 conn.execute("INSERT INTO baseline_members VALUES(?,?,?)", (channel_id, vid, stamp))
+    return {
+        "videos_saved": len(videos),
+        "channels_saved": len(channels),
+        "video_snapshots_added": video_snaps_added,
+        "channel_snapshots_added": channel_snaps_added,
+    }

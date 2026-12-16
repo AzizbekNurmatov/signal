@@ -2,10 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import type { ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
+  Activity,
   AlertTriangle,
   Bookmark,
   CheckCircle2,
   Flame,
+  Layers,
   LayoutGrid,
   RefreshCw,
   TrendingUp,
@@ -34,16 +36,20 @@ export function useAppContext() {
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutGrid, end: true },
-  { to: '/trending', label: 'Trending', icon: TrendingUp },
+  { to: '/trending', label: 'Trends', icon: TrendingUp },
   { to: '/breakout', label: 'Breakout', icon: Flame },
+  { to: '/niches', label: 'Niches', icon: Layers },
   { to: '/channels', label: 'Channels', icon: Users },
   { to: '/watchlist', label: 'Watchlist', icon: Bookmark },
+  { to: '/monitor', label: 'Monitor', icon: Activity },
 ];
 
 function routeBreadcrumb(pathname: string): string {
   if (pathname === '/') return 'Overview';
-  if (pathname.startsWith('/trending')) return 'Trending';
+  if (pathname.startsWith('/trending') || pathname.startsWith('/trends')) return 'Trends';
   if (pathname.startsWith('/breakout')) return 'Breakout';
+  if (pathname.startsWith('/niches')) return 'Niche Intelligence';
+  if (pathname.startsWith('/monitor')) return 'Collection Monitor';
   if (pathname.startsWith('/channels/')) return 'Channels / Detail';
   if (pathname.startsWith('/channels')) return 'Channels';
   if (pathname.startsWith('/videos/')) return 'Video / Detail';
@@ -148,7 +154,7 @@ export function Layout({ children }: { children?: ReactNode }) {
               </span>
             </div>
             <span className="rounded bg-slate-900/[0.05] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#64748B]">
-              v2
+              v3
             </span>
           </div>
 
@@ -303,6 +309,10 @@ export function Layout({ children }: { children?: ReactNode }) {
           {/* Main Content */}
           <main className="mx-auto w-full max-w-[1360px] flex-1 px-5 py-8 lg:px-9">
             {children ?? <Outlet />}
+            <footer className="mt-12 border-t border-slate-900/[0.06] pt-4 text-[11.5px] text-[#94A3B8]">
+              Signal V3 · Local exploratory metrics from point-in-time YouTube Data API v3
+              observations — not official YouTube analytics.
+            </footer>
           </main>
         </div>
       </div>

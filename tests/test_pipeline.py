@@ -11,6 +11,12 @@ from yt_analytics.demo import seed
 from yt_analytics.ingest import discover, refresh
 
 
+@pytest.fixture(autouse=True)
+def _enable_synthetic_derived_metrics(monkeypatch):
+    """Enable derived metrics on isolated synthetic test fixtures (disabled by default in prod)."""
+    monkeypatch.setenv("YT_ALLOW_DERIVED_METRICS", "true")
+
+
 @pytest.fixture
 def conn(tmp_path):
     connection = connect(tmp_path / "test.sqlite")

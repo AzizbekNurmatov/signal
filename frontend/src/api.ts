@@ -1,10 +1,13 @@
 import type {
   ChannelDetailResponse,
+  CollectionMonitoringResponse,
   FiltersResponse,
+  NicheTrendsResponse,
   OverviewResponse,
   PaginatedChannels,
   PaginatedVideos,
   RefreshStatusResponse,
+  TrendsResponse,
   VideoDetailResponse,
   WatchlistResponse,
 } from './types';
@@ -47,6 +50,21 @@ export interface VideoQueryParams {
   channel_id?: string;
   watchlisted?: boolean;
   min_crp?: number;
+  trend_classification?: string;
+  small_channels_only?: boolean;
+  sort_by?: string;
+  sort_dir?: 'asc' | 'desc';
+  page?: number;
+  page_size?: number;
+}
+
+export interface TrendQueryParams {
+  classification?: string;
+  scope?: 'discovered' | 'all';
+  q?: string;
+  category_id?: string;
+  duration_bucket?: string;
+  days?: number;
   sort_by?: string;
   sort_dir?: 'asc' | 'desc';
   page?: number;
@@ -77,6 +95,9 @@ export const api = {
   getFilters: () => request<FiltersResponse>('/filters'),
   getVideos: (params: VideoQueryParams) =>
     request<PaginatedVideos>(`/videos${buildQuery(params as Record<string, unknown>)}`),
+  getTrends: (params: TrendQueryParams) =>
+    request<TrendsResponse>(`/trends${buildQuery(params as Record<string, unknown>)}`),
+  getNicheTrends: () => request<NicheTrendsResponse>('/trends/niches'),
   getVideoDetail: (id: string) => request<VideoDetailResponse>(`/videos/${encodeURIComponent(id)}`),
   getChannels: (params: ChannelQueryParams) =>
     request<PaginatedChannels>(`/channels${buildQuery(params as Record<string, unknown>)}`),
@@ -102,6 +123,12 @@ export const api = {
     request<{ accepted: boolean; run_id?: number; message?: string }>('/refresh', {
       method: 'POST',
     }),
+  getCollectionStatus: () => request<CollectionMonitoringResponse>('/collection/status'),
+  triggerCleanup: () =>
+    request<{ status: string; message?: string; deleted?: Record<string, number> }>(
+      '/collection/cleanup',
+      { method: 'POST' },
+    ),
   videosExportUrl: (params: VideoQueryParams) =>
     `${API_BASE}/export/videos.csv${buildQuery(params as Record<string, unknown>)}`,
   channelsExportUrl: (params: ChannelQueryParams) =>

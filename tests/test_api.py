@@ -13,6 +13,12 @@ from yt_analytics.db import connect, save
 from yt_analytics.demo import seed
 
 
+@pytest.fixture(autouse=True)
+def _enable_synthetic_derived_metrics(monkeypatch):
+    """Enable derived metrics on isolated synthetic test fixtures (disabled by default in prod)."""
+    monkeypatch.setenv("YT_ALLOW_DERIVED_METRICS", "true")
+
+
 @pytest.fixture
 def demo_db(tmp_path):
     db_path = tmp_path / "demo_api.sqlite"
