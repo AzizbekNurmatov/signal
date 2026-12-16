@@ -247,6 +247,7 @@ def build_process_specs(
         "--strictPort",
     ]
     web_env = dict(env_base)
+    web_env["SIGNAL_API_TARGET"] = options.api_url
 
     specs = [
         ProcessSpec(name="API", cmd=api_cmd, cwd=project_root, env=api_env),
@@ -506,19 +507,20 @@ class DevProcessManager:
                 self._terminator(proc)
 
     def run(self) -> int:
-        prev_sigint = None
-        prev_sigterm = None
+        prev_signals: dict[int, Any] = {}
         if threading.current_thread() is threading.main_thread():
             def _handle_stop(_signum, _frame):
                 self._stop_event.set()
 
-            prev_sigint = signal.getsignal(signal.SIGINT)
-            signal.signal(signal.SIGINT, _handle_stop)
-            try:
-                prev_sigterm = signal.getsignal(signal.SIGTERM)
-                signal.signal(signal.SIGTERM, _handle_stop)
-            except (ValueError, OSError):
-                prev_sigterm = None
+            sig_list = [signal.SIGINT, signal.SIGTERM]
+            if hasattr(signal, "SIGBREAK"):
+                sig_list.append(signal.SIGBREAK)
+            for sig in sig_list:
+                try:
+                    prev_signals[sig] = signal.getsignal(sig)
+                    signal.signal(sig, _handle_stop)
+                except (ValueError, OSError):
+                    pass
 
         try:
             self._start_all()
@@ -549,11 +551,9 @@ class DevProcessManager:
         finally:
             self.shutdown()
             if threading.current_thread() is threading.main_thread():
-                if prev_sigint is not None:
-                    signal.signal(signal.SIGINT, prev_sigint)
-                if prev_sigterm is not None:
+                for sig, prev in prev_signals.items():
                     try:
-                        signal.signal(signal.SIGTERM, prev_sigterm)
+                        signal.signal(sig, prev)
                     except (ValueError, OSError):
                         pass
 

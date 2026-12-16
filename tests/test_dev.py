@@ -100,6 +100,16 @@ def test_process_specs_live_vs_no_scheduler_vs_demo(tmp_path):
     assert web_spec.cmd[0] == "npm.cmd"
     assert web_spec.cwd == root / "frontend"
     assert "--strictPort" in web_spec.cmd
+    assert web_spec.env["SIGNAL_API_TARGET"] == "http://127.0.0.1:8000"
+
+    # Custom --api-port / --web-port propagates SIGNAL_API_TARGET to Vite proxy
+    custom_opts = DevOptions(db_path=live_db, demo=False, no_scheduler=True, api_port=8015, web_port=5185)
+    custom_specs = build_process_specs(
+        root, custom_opts, npm_bin="npm", python_exe="/venv/python", base_env=clean_env
+    )
+    assert custom_specs[0].cmd[-2:] == ["--port", "8015"]
+    assert custom_specs[1].env["SIGNAL_API_TARGET"] == "http://127.0.0.1:8015"
+    assert "--port" in custom_specs[1].cmd and "5185" in custom_specs[1].cmd
 
     assert sched_spec.cmd == ["/venv/python", "-m", "yt_analytics", "--db", str(live_db), "schedule"]
     assert sched_spec.env["YT_DATABASE_PATH"] == str(live_db)
