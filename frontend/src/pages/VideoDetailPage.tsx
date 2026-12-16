@@ -100,7 +100,7 @@ export function VideoDetailPage() {
       <div className="space-y-4">
         <button
           onClick={() => navigate(-1)}
-          className="inline-flex items-center gap-1.5 text-[12px] text-[#8A8A93] hover:text-white"
+          className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#64748B] hover:text-[#0F172A]"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
@@ -120,24 +120,24 @@ export function VideoDetailPage() {
       <button
         type="button"
         onClick={() => navigate(-1)}
-        className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#71717A] transition hover:text-[#F3F3F5]"
+        className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#64748B] transition hover:text-[#0F172A]"
       >
         <ArrowLeft className="h-3.5 w-3.5" /> Back
       </button>
 
-      {/* Hero Band — clean horizontal layout without heavy card wrapper */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      {/* Hero Glass Surface */}
+      <div className="surface-glass grid gap-6 rounded-[12px] p-6 lg:grid-cols-12">
         <div className="lg:col-span-5">
-          <div className="relative aspect-video overflow-hidden rounded-[6px] bg-[#141417] ring-1 ring-white/[0.08]">
+          <div className="relative aspect-video overflow-hidden rounded-[8px] bg-[#E2E8F0] ring-1 ring-slate-900/[0.08]">
             {video.thumbnail_url ? (
               <img src={video.thumbnail_url} alt="" className="h-full w-full object-cover" />
             ) : (
-              <div className="flex h-full items-center justify-center text-[12px] text-[#52525B]">
+              <div className="flex h-full items-center justify-center text-[12px] text-[#94A3B8]">
                 No thumbnail
               </div>
             )}
             {video.duration_seconds !== null && (
-              <span className="absolute bottom-2 right-2 rounded-[4px] bg-black/85 px-1.5 py-0.5 font-mono text-[11px] font-medium text-white tabular-nums">
+              <span className="absolute bottom-2 right-2 rounded-[4px] bg-slate-950/85 px-1.5 py-0.5 font-mono text-[11px] font-medium text-white tabular-nums">
                 {formatDuration(video.duration_seconds)}
               </span>
             )}
@@ -146,13 +146,13 @@ export function VideoDetailPage() {
 
         <div className="flex flex-col justify-between lg:col-span-7">
           <div>
-            <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+            <div className="flex flex-wrap items-center gap-2 text-[12px]">
               <FormatBadge bucket={video.duration_bucket} />
-              <span className="text-[#8A8A93]">{video.category_name}</span>
+              <span className="font-medium text-[#475569]">{video.category_name}</span>
               {video.discovered && (
                 <>
-                  <span className="text-[#3F3F46]">·</span>
-                  <span className="text-[#A5B4FC]">Discovered</span>
+                  <span className="text-[#CBD5E1]">·</span>
+                  <span className="font-medium text-[#4F46E5]">Discovered</span>
                 </>
               )}
               <BreakoutBadge
@@ -161,23 +161,23 @@ export function VideoDetailPage() {
               />
             </div>
 
-            <h1 className="mt-2.5 text-[20px] font-medium leading-snug tracking-[-0.02em] text-[#F3F3F5]">
+            <h1 className="mt-3 text-[24px] font-semibold leading-snug tracking-[-0.025em] text-[#0F172A]">
               {video.title}
             </h1>
 
-            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#71717A]">
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[#64748B]">
               {channel ? (
                 <Link
                   to={`/channels/${channel.id}`}
-                  className="font-medium text-[#D4D4D8] transition hover:text-[#A5B4FC]"
+                  className="font-semibold text-[#0F172A] transition hover:text-[#4F46E5]"
                 >
                   {channel.title}
                 </Link>
               ) : (
-                <span className="text-[#D4D4D8]">{video.channel_title}</span>
+                <span className="font-semibold text-[#0F172A]">{video.channel_title}</span>
               )}
               <span>·</span>
-              <span className="font-mono text-[12px] tabular-nums">
+              <span className="font-mono text-[12.5px] tabular-nums">
                 {channel?.hidden_subscribers
                   ? 'Hidden subs'
                   : `${formatCompact(video.subscriber_count)} subs`}
@@ -185,37 +185,37 @@ export function VideoDetailPage() {
               <span>·</span>
               <span>Published {formatDateTime(video.published_at)}</span>
               <span>·</span>
-              <span className="font-mono text-[12px]">{video.snapshot_count} snap</span>
+              <span className="font-mono text-[12.5px]">{video.snapshot_count} snap</span>
             </div>
 
             {video.description && (
-              <p className="mt-3 line-clamp-3 text-[12.5px] leading-relaxed text-[#71717A]">
+              <p className="mt-3 line-clamp-3 text-[13px] leading-relaxed text-[#475569]">
                 {video.description}
               </p>
             )}
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-4">
+          <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-slate-900/[0.06] pt-4">
             <a
               href={video.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-[#F3F3F5] px-3 text-[12px] font-medium text-[#0A0A0B] transition hover:bg-white"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-[#0F172A] px-3.5 text-[12.5px] font-medium text-white shadow-xs transition hover:bg-[#1E293B]"
             >
               Watch on YouTube <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
             <button
               type="button"
               onClick={toggleWatchlist}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-[6px] border px-3 text-[12px] font-medium transition ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-3 text-[12.5px] font-medium transition ${
                 video.watchlisted
-                  ? 'border-[#EAB308]/30 bg-[#EAB308]/10 text-[#FDE047]'
-                  : 'border-white/[0.10] bg-[#111113] text-[#D4D4D8] hover:border-white/[0.18] hover:text-white'
+                  ? 'border-[#F59E0B]/35 bg-[#FEF3C7]/70 text-[#92400E]'
+                  : 'surface-control text-[#334155] hover:border-slate-900/[0.18] hover:text-[#0F172A]'
               }`}
             >
               <Star
                 className={`h-3.5 w-3.5 ${
-                  video.watchlisted ? 'fill-[#EAB308] text-[#EAB308]' : 'text-[#8A8A93]'
+                  video.watchlisted ? 'fill-[#F59E0B] text-[#D97706]' : 'text-[#64748B]'
                 }`}
               />
               {video.watchlisted ? 'Watchlisted' : 'Watchlist'}
@@ -224,8 +224,8 @@ export function VideoDetailPage() {
         </div>
       </div>
 
-      {/* Primary & Secondary Metric Strips */}
-      <div className="space-y-0">
+      {/* Primary Metric Strip + Compact Secondary Row */}
+      <div className="space-y-3">
         <MetricStrip
           items={[
             {
@@ -268,7 +268,8 @@ export function VideoDetailPage() {
             },
           ]}
         />
-        <div className="grid grid-cols-2 divide-y border-b border-white/[0.07] sm:grid-cols-4 sm:divide-x sm:divide-y-0 sm:divide-white/[0.07]">
+
+        <div className="grid grid-cols-2 divide-y border-y border-slate-900/[0.06] sm:grid-cols-4 sm:divide-x sm:divide-y-0 sm:divide-slate-900/[0.06]">
           {[
             { label: 'Likes', value: formatNumber(video.like_count) },
             { label: 'Comments', value: formatNumber(video.comment_count) },
@@ -281,11 +282,11 @@ export function VideoDetailPage() {
             },
             { label: 'Engagement', value: formatPercent(video.engagement_pct) },
           ].map((m) => (
-            <div key={m.label} className="py-3 first:pl-0 sm:px-5 sm:first:pl-0">
-              <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E6E77]">
+            <div key={m.label} className="px-4 py-3 first:pl-2 sm:px-6">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
                 {m.label}
               </div>
-              <div className="mt-1 font-mono text-[15px] font-medium text-[#D4D4D8] tabular-nums">
+              <div className="mt-1 font-mono text-[17px] font-semibold text-[#0F172A] tabular-nums">
                 {m.value}
               </div>
             </div>
@@ -293,9 +294,9 @@ export function VideoDetailPage() {
         </div>
       </div>
 
-      {/* Inline Research Notes */}
+      {/* Inline Research Note */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <span className="shrink-0 text-[11.5px] font-medium uppercase tracking-[0.06em] text-[#6E6E77]">
+        <span className="shrink-0 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
           Note
         </span>
         <input
@@ -303,57 +304,59 @@ export function VideoDetailPage() {
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Add angle, packaging, or topic notes (saving adds video to watchlist)..."
-          className="h-8 flex-1 rounded-[6px] border border-white/[0.08] bg-[#111113] px-3 text-[12.5px] text-[#F3F3F5] placeholder-[#52525B] outline-none transition focus:border-[#818CF8]/60"
+          className="surface-control h-9 flex-1 rounded-[7px] px-3 text-[13px] text-[#0F172A] placeholder-[#94A3B8] outline-none transition focus:border-[#4F46E5]/50 focus:ring-2 focus:ring-[#4F46E5]/10"
         />
         <button
           type="button"
           onClick={saveNotes}
           disabled={savingNotes}
-          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[6px] border border-white/[0.10] bg-[#111113] px-3 text-[12px] font-medium text-[#E4E4E7] transition hover:border-white/[0.18] hover:bg-white/[0.04] disabled:opacity-50"
+          className="surface-control inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] px-3.5 text-[12.5px] font-medium text-[#0F172A] transition hover:border-slate-900/[0.18] hover:bg-white disabled:opacity-50"
         >
-          <Save className="h-3.5 w-3.5 text-[#A5B4FC]" />
+          <Save className="h-3.5 w-3.5 text-[#4F46E5]" />
           {savingNotes ? 'Saving...' : 'Save'}
         </button>
       </div>
 
       {/* Historical Snapshots Section */}
-      <section className="space-y-4 border-t border-white/[0.07] pt-6">
+      <section className="space-y-4">
         <div className="flex items-baseline justify-between">
           <div>
-            <h2 className="text-[13px] font-medium text-[#F3F3F5]">Observed Snapshot History</h2>
-            <p className="mt-0.5 text-[12px] text-[#71717A]">
+            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+              Observed Snapshot History
+            </h2>
+            <p className="mt-0.5 text-[12.5px] text-[#64748B]">
               Point-in-time observations stored in SQLite (no fabricated history)
             </p>
           </div>
-          <span className="font-mono text-[11.5px] text-[#71717A]">
+          <span className="font-mono text-[12px] text-[#64748B]">
             {snapshots.length} snapshot(s)
           </span>
         </div>
 
         {snapshots.length >= 2 ? (
-          <div className="space-y-5">
-            <div className="h-56">
+          <div className="surface-glass space-y-5 overflow-hidden rounded-[12px] p-6">
+            <div className="h-60">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                   <defs>
-                    <linearGradient id="signalViewsGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={TOKENS.chart.primary} stopOpacity={0.22} />
+                    <linearGradient id="signalViewsGradLight" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={TOKENS.chart.primary} stopOpacity={0.18} />
                       <stop offset="95%" stopColor={TOKENS.chart.primary} stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid
-                    strokeDasharray="2 3"
+                    strokeDasharray="3 3"
                     stroke={TOKENS.chart.grid}
                     vertical={false}
                   />
                   <XAxis
                     dataKey="label"
-                    tick={{ fill: TOKENS.chart.axis, fontSize: 11 }}
+                    tick={{ fill: TOKENS.chart.axis, fontSize: 11.5 }}
                     axisLine={{ stroke: TOKENS.border.subtle }}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fill: TOKENS.chart.axis, fontSize: 11 }}
+                    tick={{ fill: TOKENS.chart.axis, fontSize: 11.5 }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(v) => formatCompact(v)}
@@ -364,19 +367,19 @@ export function VideoDetailPage() {
                     dataKey="views"
                     name="Views"
                     stroke={TOKENS.chart.primary}
-                    strokeWidth={1.75}
-                    fill="url(#signalViewsGrad)"
-                    dot={{ r: 3, fill: TOKENS.chart.primary, strokeWidth: 0 }}
-                    activeDot={{ r: 4, fill: '#A5B4FC' }}
+                    strokeWidth={2}
+                    fill="url(#signalViewsGradLight)"
+                    dot={{ r: 3.5, fill: TOKENS.chart.primary, strokeWidth: 0 }}
+                    activeDot={{ r: 5, fill: '#4338CA' }}
                   />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
 
-            <div className="overflow-x-auto border-y border-white/[0.07]">
-              <table className="w-full text-left text-[12px]">
+            <div className="overflow-x-auto border-t border-slate-900/[0.06] pt-4">
+              <table className="w-full text-left text-[12.5px]">
                 <thead>
-                  <tr className="border-b border-white/[0.07] text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E6E77]">
+                  <tr className="border-b border-slate-900/[0.06] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
                     <th className="py-2 pr-4">Observed</th>
                     <th className="py-2 pr-4 text-right">Views</th>
                     <th className="py-2 pr-4 text-right">Delta</th>
@@ -384,22 +387,22 @@ export function VideoDetailPage() {
                     <th className="py-2 text-right">Interval VPH</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.05] font-mono tabular-nums">
+                <tbody className="divide-y divide-slate-900/[0.05] font-mono tabular-nums">
                   {snapshots.map((s) => (
-                    <tr key={s.observed_at} className="hover:bg-white/[0.02]">
-                      <td className="py-2 pr-4 font-sans text-[#D4D4D8]">
+                    <tr key={s.observed_at}>
+                      <td className="py-2.5 pr-4 font-sans text-[#334155]">
                         {formatDateTime(s.observed_at)}
                       </td>
-                      <td className="py-2 pr-4 text-right text-[#E4E4E7]">
+                      <td className="py-2.5 pr-4 text-right font-medium text-[#0F172A]">
                         {formatNumber(s.view_count)}
                       </td>
-                      <td className="py-2 pr-4 text-right text-[#34D399]">
+                      <td className="py-2.5 pr-4 text-right text-[#059669]">
                         {s.delta_views !== null ? `+${formatNumber(s.delta_views)}` : '—'}
                       </td>
-                      <td className="py-2 pr-4 text-right text-[#71717A]">
+                      <td className="py-2.5 pr-4 text-right text-[#64748B]">
                         {s.interval_hours !== null ? `${s.interval_hours.toFixed(2)}h` : '—'}
                       </td>
-                      <td className="py-2 text-right text-[#A5B4FC]">
+                      <td className="py-2.5 text-right font-semibold text-[#4F46E5]">
                         {formatVph(s.interval_views_per_hour)}
                       </td>
                     </tr>
@@ -409,77 +412,84 @@ export function VideoDetailPage() {
             </div>
           </div>
         ) : (
-          <div className="flex items-start gap-2.5 rounded-[6px] border border-white/[0.07] bg-[#111113] p-3.5 text-[12.5px] text-[#8A8A93]">
-            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#71717A]" />
+          <div className="surface-glass flex items-start gap-2.5 rounded-[10px] p-4 text-[13px] text-[#475569]">
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" />
             <div>
-              <span className="font-medium text-[#D4D4D8]">
+              <span className="font-semibold text-[#0F172A]">
                 1 snapshot recorded ({formatDateTime(snapshots[0]?.observed_at)}).
               </span>{' '}
               Signal does not fabricate historical curves. Click{' '}
-              <span className="text-[#E4E4E7]">Refresh</span> after time has elapsed (or run{' '}
-              <code className="text-[#A5B4FC]">yt refresh</code>) to accumulate interval velocity
-              observations.
+              <span className="font-medium text-[#0F172A]">Refresh</span> after time has elapsed (or
+              run{' '}
+              <code className="rounded bg-slate-900/[0.05] px-1 py-0.5 text-[12px] text-[#4F46E5]">
+                yt refresh
+              </code>
+              ) to accumulate interval velocity observations.
             </div>
           </div>
         )}
       </section>
 
       {/* Channel Baseline Peers */}
-      <section className="space-y-3 border-t border-white/[0.07] pt-6">
+      <section className="space-y-3">
         <div className="flex items-baseline justify-between">
           <div>
-            <h2 className="text-[13px] font-medium text-[#F3F3F5]">Channel Baseline Peers</h2>
-            <p className="mt-0.5 text-[12px] text-[#71717A]">
+            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+              Channel Baseline Peers
+            </h2>
+            <p className="mt-0.5 text-[12.5px] text-[#64748B]">
               Same-channel, same-format ({video.duration_bucket}) recent uploads used for the
               breakout median
             </p>
           </div>
-          <span className="font-mono text-[11.5px] text-[#71717A]">{peers.length} peer(s)</span>
+          <span className="font-mono text-[12px] text-[#64748B]">{peers.length} peer(s)</span>
         </div>
 
         {peers.length === 0 ? (
-          <p className="text-[12.5px] text-[#71717A]">
+          <p className="text-[13px] text-[#64748B]">
             No valid same-format baseline peers are stored for this channel.
           </p>
         ) : (
-          <div className="overflow-x-auto border-y border-white/[0.07]">
-            <table className="w-full text-left text-[12.5px]">
-              <thead>
-                <tr className="border-b border-white/[0.07] text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E6E77]">
-                  <th className="py-2 pr-4">Peer Video</th>
-                  <th className="py-2 pr-4 text-right">Duration</th>
-                  <th className="py-2 pr-4 text-right">Views</th>
-                  <th className="py-2 pr-4 text-right">Lifetime VPH</th>
-                  <th className="py-2 text-right">Published</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.05]">
-                {peers.map((p) => (
-                  <tr key={p.id} className="hover:bg-white/[0.025]">
-                    <td className="max-w-[440px] py-2 pr-4">
-                      <Link
-                        to={`/videos/${p.id}`}
-                        className="line-clamp-1 font-medium text-[#E4E4E7] hover:text-[#A5B4FC]"
-                      >
-                        {p.title}
-                      </Link>
-                    </td>
-                    <td className="py-2 pr-4 text-right font-mono text-[12px] text-[#71717A] tabular-nums">
-                      {formatDuration(p.duration_seconds)}
-                    </td>
-                    <td className="py-2 pr-4 text-right font-mono text-[12px] text-[#D4D4D8] tabular-nums">
-                      {formatCompact(p.view_count)}
-                    </td>
-                    <td className="py-2 pr-4 text-right font-mono text-[12px] text-[#E4E4E7] tabular-nums">
-                      {formatVph(p.avg_views_per_hour)}
-                    </td>
-                    <td className="py-2 text-right text-[12px] text-[#71717A]">
-                      {formatDateTime(p.published_at)}
-                    </td>
+          <div className="surface-glass overflow-hidden rounded-[12px]">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-slate-900/[0.065] bg-[#F8FAFC]/80 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
+                    <th className="py-2.5 pl-4 pr-4">Peer Video</th>
+                    <th className="px-3 py-2.5 text-right">Duration</th>
+                    <th className="px-3 py-2.5 text-right">Views</th>
+                    <th className="px-3 py-2.5 text-right">Lifetime VPH</th>
+                    <th className="py-2.5 pl-3 pr-4 text-right">Published</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-900/[0.055]">
+                  {peers.map((p) => (
+                    <tr key={p.id} className="transition-colors hover:bg-[#4F46E5]/[0.028]">
+                      <td className="max-w-[440px] py-2.5 pl-4 pr-4">
+                        <Link
+                          to={`/videos/${p.id}`}
+                          className="line-clamp-1 font-medium text-[#0F172A] hover:text-[#4F46E5]"
+                        >
+                          {p.title}
+                        </Link>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono text-[12.5px] text-[#64748B] tabular-nums">
+                        {formatDuration(p.duration_seconds)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono text-[12.5px] font-medium text-[#0F172A] tabular-nums">
+                        {formatCompact(p.view_count)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono text-[12.5px] text-[#334155] tabular-nums">
+                        {formatVph(p.avg_views_per_hour)}
+                      </td>
+                      <td className="py-2.5 pl-3 pr-4 text-right text-[12px] text-[#64748B]">
+                        {formatDateTime(p.published_at)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </section>

@@ -49,7 +49,7 @@ export function WatchlistPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="Watchlist"
         description="Saved videos and channels persisted in your local SQLite database."
@@ -63,15 +63,15 @@ export function WatchlistPage() {
             download={
               tab === 'videos' ? 'signal_watchlist_videos.csv' : 'signal_watchlist_channels.csv'
             }
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.08] bg-[#111113] px-2.5 text-[12px] font-medium text-[#D4D4D8] transition hover:border-white/[0.16] hover:bg-white/[0.04] hover:text-white"
+            className="surface-control inline-flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium text-[#334155] transition hover:border-slate-900/[0.18] hover:bg-white hover:text-[#0F172A]"
           >
-            <Download className="h-3.5 w-3.5 text-[#8A8A93]" />
+            <Download className="h-3.5 w-3.5 text-[#64748B]" />
             Export CSV
           </a>
         }
       />
 
-      <div className="border-b border-white/[0.06] pb-3">
+      <div>
         <SegmentedControl
           value={tab}
           onChange={setTab}
@@ -93,16 +93,16 @@ export function WatchlistPage() {
             description="Star any video in Trending, Breakout, or Video Detail to save it here for ongoing research."
           />
         ) : (
-          <div className="divide-y divide-white/[0.05] border-b border-white/[0.07]">
+          <div className="surface-glass divide-y divide-slate-900/[0.055] overflow-hidden rounded-[12px]">
             {data.videos.map((v) => (
               <div
                 key={v.id}
-                className="flex flex-wrap items-center justify-between gap-4 py-3 transition-colors hover:bg-white/[0.02]"
+                className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-[#4F46E5]/[0.028]"
               >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3.5">
                   <Link
                     to={`/videos/${v.id}`}
-                    className="h-[45px] w-20 shrink-0 overflow-hidden rounded-[4px] bg-[#161619] ring-1 ring-white/[0.08]"
+                    className="h-[46px] w-[82px] shrink-0 overflow-hidden rounded-[6px] bg-[#E2E8F0] ring-1 ring-slate-900/[0.08]"
                   >
                     {v.thumbnail_url && (
                       <img src={v.thumbnail_url} alt="" className="h-full w-full object-cover" />
@@ -111,18 +111,21 @@ export function WatchlistPage() {
                   <div className="min-w-0">
                     <Link
                       to={`/videos/${v.id}`}
-                      className="line-clamp-1 text-[13px] font-medium text-[#EDEDEF] hover:text-[#A5B4FC]"
+                      className="line-clamp-1 text-[13.5px] font-medium text-[#0F172A] hover:text-[#4F46E5]"
                     >
                       {v.title}
                     </Link>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-[#71717A]">
-                      <Link to={`/channels/${v.channel_id}`} className="text-[#A1A1AA] hover:text-white">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[#64748B]">
+                      <Link
+                        to={`/channels/${v.channel_id}`}
+                        className="font-medium text-[#475569] hover:text-[#4F46E5]"
+                      >
                         {v.channel_title}
                       </Link>
                       <span>·</span>
                       <span className="font-mono tabular-nums">{formatCompact(v.view_count)} views</span>
                       <span>·</span>
-                      <span className="font-mono text-[#D4D4D8] tabular-nums">
+                      <span className="font-mono font-medium text-[#0F172A] tabular-nums">
                         {formatVph(v.avg_views_per_hour)}
                       </span>
                       <FormatBadge bucket={v.duration_bucket} />
@@ -132,19 +135,21 @@ export function WatchlistPage() {
                       />
                     </div>
                     {v.watchlist_notes && (
-                      <p className="mt-1 text-[12px] text-[#A5B4FC]">Note: {v.watchlist_notes}</p>
+                      <p className="mt-1 text-[12.5px] font-medium text-[#4F46E5]">
+                        Note: {v.watchlist_notes}
+                      </p>
                     )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] text-[#52525B]">
+                  <span className="font-mono text-[11.5px] text-[#94A3B8]">
                     {formatDateTime(v.watchlist_added_at)}
                   </span>
                   <a
                     href={v.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="rounded p-1 text-[#52525B] transition hover:text-[#F3F3F5]"
+                    className="rounded p-1 text-[#94A3B8] transition hover:text-[#0F172A]"
                   >
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>
@@ -152,7 +157,7 @@ export function WatchlistPage() {
                     type="button"
                     onClick={() => removeVideo(v.id)}
                     title="Remove from watchlist"
-                    className="rounded p-1 text-[#52525B] transition hover:text-[#F87171]"
+                    className="rounded p-1 text-[#94A3B8] transition hover:text-[#DC2626]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -167,32 +172,34 @@ export function WatchlistPage() {
           description="Star any channel in Channels or Channel Detail to monitor it here."
         />
       ) : (
-        <div className="divide-y divide-white/[0.05] border-b border-white/[0.07]">
+        <div className="surface-glass divide-y divide-slate-900/[0.055] overflow-hidden rounded-[12px]">
           {data.channels.map((ch) => (
             <div
               key={ch.id}
-              className="flex flex-wrap items-center justify-between gap-4 py-3 transition-colors hover:bg-white/[0.02]"
+              className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-[#4F46E5]/[0.028]"
             >
               <div>
                 <Link
                   to={`/channels/${ch.id}`}
-                  className="text-[13px] font-medium text-[#EDEDEF] hover:text-[#A5B4FC]"
+                  className="text-[13.5px] font-medium text-[#0F172A] hover:text-[#4F46E5]"
                 >
                   {ch.title}
                 </Link>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-[#71717A]">
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[#64748B]">
                   <span className="font-mono tabular-nums">
                     {formatCompact(ch.subscriber_count)} subs
                   </span>
                   <span>·</span>
                   <span className="font-mono tabular-nums">{ch.tracked_videos} tracked</span>
                   <span>·</span>
-                  <span className="font-mono text-[#D4D4D8] tabular-nums">
+                  <span className="font-mono font-medium text-[#0F172A] tabular-nums">
                     {formatVph(ch.median_avg_vph)} median
                   </span>
                 </div>
                 {ch.watchlist_notes && (
-                  <p className="mt-1 text-[12px] text-[#A5B4FC]">Note: {ch.watchlist_notes}</p>
+                  <p className="mt-1 text-[12.5px] font-medium text-[#4F46E5]">
+                    Note: {ch.watchlist_notes}
+                  </p>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -200,7 +207,7 @@ export function WatchlistPage() {
                   href={ch.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="rounded p-1 text-[#52525B] transition hover:text-[#F3F3F5]"
+                  className="rounded p-1 text-[#94A3B8] transition hover:text-[#0F172A]"
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
@@ -208,7 +215,7 @@ export function WatchlistPage() {
                   type="button"
                   onClick={() => removeChannel(ch.id)}
                   title="Remove from watchlist"
-                  className="rounded p-1 text-[#52525B] transition hover:text-[#F87171]"
+                  className="rounded p-1 text-[#94A3B8] transition hover:text-[#DC2626]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>

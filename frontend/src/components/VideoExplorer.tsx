@@ -46,7 +46,7 @@ const SORT_OPTIONS = [
 ];
 
 const SELECT_CLS =
-  'h-8 rounded-[6px] border border-white/[0.08] bg-[#111113] px-2.5 text-[12px] text-[#D4D4D8] outline-none transition hover:border-white/[0.15] focus:border-[#818CF8]/60';
+  'surface-control h-8 rounded-[7px] px-2.5 text-[12px] font-medium text-[#334155] outline-none transition hover:border-slate-900/[0.16] focus:border-[#4F46E5]/50 focus:ring-2 focus:ring-[#4F46E5]/10';
 
 export function VideoExplorer({
   view,
@@ -181,17 +181,17 @@ export function VideoExplorer({
 
   return (
     <div className="space-y-4">
-      {/* Unified Filter Strip — no heavy box wrapper */}
-      <div className="space-y-2.5 border-y border-white/[0.06] py-3">
+      {/* Clean Filter Bar */}
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6E6E77]" />
+          <div className="relative min-w-[240px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Filter titles, channels, descriptions..."
-              className="h-8 w-full rounded-[6px] border border-white/[0.08] bg-[#111113] pl-8 pr-3 text-[12.5px] text-[#F3F3F5] placeholder-[#6E6E77] outline-none transition hover:border-white/[0.15] focus:border-[#818CF8]/60"
+              className="surface-control h-8 w-full rounded-[7px] pl-8 pr-3 text-[12.5px] text-[#0F172A] placeholder-[#94A3B8] outline-none transition hover:border-slate-900/[0.16] focus:border-[#4F46E5]/50 focus:ring-2 focus:ring-[#4F46E5]/10"
             />
           </div>
 
@@ -223,9 +223,9 @@ export function VideoExplorer({
           <a
             href={exportUrl}
             download="signal_videos.csv"
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.08] bg-[#111113] px-2.5 text-[12px] font-medium text-[#D4D4D8] transition hover:border-white/[0.16] hover:bg-white/[0.04] hover:text-white"
+            className="surface-control inline-flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium text-[#334155] transition hover:border-slate-900/[0.18] hover:bg-white hover:text-[#0F172A]"
           >
-            <Download className="h-3.5 w-3.5 text-[#8A8A93]" />
+            <Download className="h-3.5 w-3.5 text-[#64748B]" />
             Export CSV
           </a>
         </div>
@@ -273,7 +273,7 @@ export function VideoExplorer({
                 }}
                 className={SELECT_CLS}
               />
-              <span className="text-[11px] text-[#6E6E77]">to</span>
+              <span className="text-[11.5px] text-[#64748B]">to</span>
               <input
                 type="date"
                 value={dateTo}
@@ -304,7 +304,7 @@ export function VideoExplorer({
           )}
 
           <div className="ml-auto flex items-center gap-1.5">
-            <span className="text-[11.5px] text-[#6E6E77]">Sort</span>
+            <span className="text-[12px] text-[#64748B]">Sort</span>
             <select
               value={sortBy || data?.effective_sort || 'avg_views_per_hour'}
               onChange={(e) => {
@@ -323,7 +323,7 @@ export function VideoExplorer({
               type="button"
               onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
               title={`Direction: ${sortDir.toUpperCase()}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-white/[0.08] bg-[#111113] text-[#A1A1AA] transition hover:border-white/[0.16] hover:text-white"
+              className="surface-control inline-flex h-8 w-8 items-center justify-center rounded-[7px] text-[#475569] transition hover:border-slate-900/[0.18] hover:text-[#0F172A]"
             >
               {sortDir === 'desc' ? (
                 <ArrowDown className="h-3.5 w-3.5" />
@@ -335,23 +335,27 @@ export function VideoExplorer({
         </div>
       </div>
 
-      {/* Subtle meta status line */}
+      {/* Results meta line */}
       {data && !loading && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#71717A]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#64748B]">
           <span>
-            <span className="font-mono text-[#D4D4D8] tabular-nums">{data.items.length}</span> of{' '}
-            <span className="font-mono text-[#D4D4D8] tabular-nums">{data.total}</span> videos
+            <span className="font-mono font-medium text-[#0F172A] tabular-nums">
+              {data.items.length}
+            </span>{' '}
+            of{' '}
+            <span className="font-mono font-medium text-[#0F172A] tabular-nums">{data.total}</span>{' '}
+            videos
             {data.interval_available_count > 0 ? (
-              <span className="ml-2 text-[#A1A1AA]">
+              <span className="ml-2 text-[#059669]">
                 · {data.interval_available_count} with observed interval growth
               </span>
             ) : (
-              <span className="ml-2 text-[#52525B]">
+              <span className="ml-2 text-[#94A3B8]">
                 · Single snapshot stored (refresh later for interval growth)
               </span>
             )}
           </span>
-          <span className="font-mono text-[11px] text-[#52525B]">
+          <span className="font-mono text-[11px] text-[#94A3B8]">
             {data.effective_sort} · {data.sort_dir}
           </span>
         </div>
@@ -368,69 +372,69 @@ export function VideoExplorer({
           action={
             <button
               onClick={resetFilters}
-              className="h-8 rounded-[6px] border border-white/[0.10] bg-[#111113] px-3 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.05]"
+              className="surface-control h-8 rounded-[7px] px-3 text-[12px] font-medium text-[#0F172A] hover:bg-white"
             >
               Reset filters
             </button>
           }
         />
       ) : (
-        <div>
-          <div className="overflow-x-auto border-y border-white/[0.07]">
+        <div className="surface-glass overflow-hidden rounded-[12px]">
+          <div className="overflow-x-auto">
             <table className="w-full min-w-[940px] border-collapse text-left">
               <thead>
-                <tr className="border-b border-white/[0.07] text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E6E77]">
-                  <th className="w-9 py-2.5 pl-1 pr-2 text-center" aria-label="Watchlist" />
-                  <th className="py-2.5 pr-4">Video</th>
-                  <th className="px-3 py-2.5 text-right">Views</th>
+                <tr className="border-b border-slate-900/[0.065] bg-[#F8FAFC]/80 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
+                  <th className="w-10 py-3 pl-3 pr-2 text-center" aria-label="Watchlist" />
+                  <th className="py-3 pr-4">Video</th>
+                  <th className="px-3 py-3 text-right">Views</th>
                   <th
-                    className="px-3 py-2.5 text-right"
+                    className="px-3 py-3 text-right"
                     title="Observed total views divided by age in hours (lifetime average, not current velocity)"
                   >
                     Lifetime VPH
                   </th>
                   <th
-                    className="px-3 py-2.5 text-right"
+                    className="px-3 py-3 text-right"
                     title="Observed delta views / hours between latest two snapshots"
                   >
                     Interval VPH
                   </th>
                   <th
-                    className="px-3 py-2.5 text-right"
+                    className="px-3 py-3 text-right"
                     title="Lifetime Avg VPH divided by median of >=3 same-format channel peers"
                   >
                     Breakout
                   </th>
-                  <th className="px-3 py-2.5 text-right">Views / Sub</th>
-                  <th className="px-3 py-2.5 text-right">Eng.</th>
-                  <th className="w-8 py-2.5 pl-2 pr-1 text-right" aria-label="YouTube link" />
+                  <th className="px-3 py-3 text-right">Views / Sub</th>
+                  <th className="px-3 py-3 text-right">Eng.</th>
+                  <th className="w-10 py-3 pl-2 pr-3 text-right" aria-label="YouTube link" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.05]">
+              <tbody className="divide-y divide-slate-900/[0.055]">
                 {data.items.map((v) => (
                   <tr
                     key={v.id}
-                    className="group transition-colors hover:bg-white/[0.025]"
+                    className="group transition-colors hover:bg-[#4F46E5]/[0.028]"
                   >
-                    <td className="py-2.5 pl-1 pr-2 text-center">
+                    <td className="py-3 pl-3 pr-2 text-center">
                       <button
                         type="button"
                         onClick={() => toggleWatchlist(v)}
                         title={v.watchlisted ? 'Remove from watchlist' : 'Add to watchlist'}
-                        className="rounded p-1 text-[#52525B] transition hover:text-[#EAB308]"
+                        className="rounded p-1 text-[#CBD5E1] transition hover:text-[#D97706]"
                       >
                         <Star
                           className={`h-3.5 w-3.5 ${
-                            v.watchlisted ? 'fill-[#EAB308] text-[#EAB308]' : ''
+                            v.watchlisted ? 'fill-[#F59E0B] text-[#D97706]' : ''
                           }`}
                         />
                       </button>
                     </td>
-                    <td className="max-w-[440px] py-2.5 pr-4">
-                      <div className="flex items-center gap-3">
+                    <td className="max-w-[440px] py-3 pr-4">
+                      <div className="flex items-center gap-3.5">
                         <Link
                           to={`/videos/${v.id}`}
-                          className="relative h-[45px] w-20 shrink-0 overflow-hidden rounded-[4px] bg-[#161619] ring-1 ring-white/[0.08]"
+                          className="relative h-[46px] w-[82px] shrink-0 overflow-hidden rounded-[6px] bg-[#E2E8F0] ring-1 ring-slate-900/[0.08]"
                         >
                           {v.thumbnail_url ? (
                             <img
@@ -440,12 +444,12 @@ export function VideoExplorer({
                               className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.03]"
                             />
                           ) : (
-                            <div className="flex h-full w-full items-center justify-center text-[10px] text-[#52525B]">
+                            <div className="flex h-full w-full items-center justify-center text-[10px] text-[#94A3B8]">
                               —
                             </div>
                           )}
                           {v.duration_seconds !== null && (
-                            <span className="absolute bottom-1 right-1 rounded-[3px] bg-black/80 px-1 py-[1px] font-mono text-[9.5px] font-medium text-[#F3F3F5] tabular-nums">
+                            <span className="absolute bottom-1 right-1 rounded-[3px] bg-slate-950/80 px-1 py-[1px] font-mono text-[9.5px] font-medium text-white tabular-nums">
                               {formatDuration(v.duration_seconds)}
                             </span>
                           )}
@@ -453,67 +457,67 @@ export function VideoExplorer({
                         <div className="min-w-0 flex-1">
                           <Link
                             to={`/videos/${v.id}`}
-                            className="line-clamp-1 text-[13px] font-medium text-[#EDEDEF] transition-colors hover:text-[#A5B4FC]"
+                            className="line-clamp-1 text-[13.5px] font-medium text-[#0F172A] transition-colors hover:text-[#4F46E5]"
                           >
                             {v.title}
                           </Link>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[#71717A]">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-[#64748B]">
                             <Link
                               to={`/channels/${v.channel_id}`}
-                              className="truncate text-[#A1A1AA] hover:text-[#F3F3F5]"
+                              className="truncate font-medium text-[#475569] hover:text-[#4F46E5]"
                             >
                               {v.channel_title}
                             </Link>
-                            <span className="text-[#3F3F46]">·</span>
+                            <span className="text-[#CBD5E1]">·</span>
                             <span>{formatRelativeAge(v.published_at)}</span>
-                            <span className="text-[#3F3F46]">·</span>
+                            <span className="text-[#CBD5E1]">·</span>
                             <span>{v.category_name}</span>
                             <FormatBadge bucket={v.duration_bucket} />
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-[12.5px] text-[#D4D4D8] tabular-nums">
+                    <td className="px-3 py-3 text-right font-mono text-[13px] font-medium text-[#0F172A] tabular-nums">
                       {formatCompact(v.view_count)}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-[12.5px] text-[#E4E4E7] tabular-nums">
+                    <td className="px-3 py-3 text-right font-mono text-[13px] text-[#334155] tabular-nums">
                       {formatVph(v.avg_views_per_hour)}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-[12.5px] tabular-nums">
+                    <td className="px-3 py-3 text-right font-mono text-[13px] tabular-nums">
                       {v.interval_views_per_hour !== null ? (
-                        <span className="text-[#34D399]">
+                        <span className="font-medium text-[#059669]">
                           {formatVph(v.interval_views_per_hour)}
                         </span>
                       ) : (
                         <span
                           title={`Needs >= 2 snapshots (${v.snapshot_count} collected)`}
-                          className="text-[#3F3F46]"
+                          className="text-[#CBD5E1]"
                         >
                           —
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 text-right">
+                    <td className="px-3 py-3 text-right">
                       <BreakoutBadge
                         value={v.channel_relative_performance}
                         peerCount={v.baseline_peer_count}
                       />
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[#A1A1AA] tabular-nums">
+                    <td className="px-3 py-3 text-right font-mono text-[12.5px] text-[#475569] tabular-nums">
                       {v.views_to_subscriber_ratio !== null
                         ? `${v.views_to_subscriber_ratio.toFixed(2)}x`
                         : '—'}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[#A1A1AA] tabular-nums">
+                    <td className="px-3 py-3 text-right font-mono text-[12.5px] text-[#475569] tabular-nums">
                       {formatPercent(v.engagement_pct)}
                     </td>
-                    <td className="py-2.5 pl-2 pr-1 text-right">
+                    <td className="py-3 pl-2 pr-3 text-right">
                       <a
                         href={v.url}
                         target="_blank"
                         rel="noreferrer"
                         title="Open on YouTube"
-                        className="inline-flex rounded p-1 text-[#52525B] transition hover:text-[#F3F3F5]"
+                        className="inline-flex rounded p-1 text-[#94A3B8] transition hover:text-[#0F172A]"
                       >
                         <ArrowUpRight className="h-3.5 w-3.5" />
                       </a>
@@ -524,8 +528,8 @@ export function VideoExplorer({
             </table>
           </div>
 
-          {/* Minimal Pagination Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 text-[12px] text-[#71717A]">
+          {/* Pagination Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/[0.06] bg-[#F8FAFC]/70 px-4 py-2.5 text-[12px] text-[#64748B]">
             <div className="flex items-center gap-2">
               <span>Rows</span>
               <select
@@ -534,7 +538,7 @@ export function VideoExplorer({
                   setPageSize(Number(e.target.value));
                   setPage(1);
                 }}
-                className="h-7 rounded-[5px] border border-white/[0.08] bg-[#111113] px-2 text-[12px] text-[#D4D4D8] outline-none"
+                className="h-7 rounded-[6px] border border-slate-900/[0.10] bg-white px-2 text-[12px] text-[#0F172A] outline-none"
               >
                 {[10, 25, 50, 100].map((n) => (
                   <option key={n} value={n}>
@@ -544,7 +548,7 @@ export function VideoExplorer({
               </select>
             </div>
             <div className="flex items-center gap-3">
-              <span className="font-mono text-[11.5px] tabular-nums">
+              <span className="font-mono text-[12px] tabular-nums">
                 {data.page} / {data.total_pages}
               </span>
               <div className="flex items-center gap-1">
@@ -552,7 +556,7 @@ export function VideoExplorer({
                   type="button"
                   disabled={data.page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-white/[0.08] bg-[#111113] text-[#D4D4D8] transition hover:border-white/[0.16] disabled:opacity-35"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-slate-900/[0.10] bg-white text-[#334155] transition hover:border-slate-900/[0.20] disabled:opacity-35"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
@@ -560,7 +564,7 @@ export function VideoExplorer({
                   type="button"
                   disabled={data.page >= data.total_pages}
                   onClick={() => setPage((p) => Math.min(data.total_pages, p + 1))}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-white/[0.08] bg-[#111113] text-[#D4D4D8] transition hover:border-white/[0.16] disabled:opacity-35"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-slate-900/[0.10] bg-white text-[#334155] transition hover:border-slate-900/[0.20] disabled:opacity-35"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>

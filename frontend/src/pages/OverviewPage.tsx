@@ -68,17 +68,17 @@ export function OverviewPage() {
         description={
           <>
             Local snapshot analytics across{' '}
-            <span className="font-mono text-[#D4D4D8]">{kpis.discovered_videos}</span> discovered
-            videos and{' '}
-            <span className="font-mono text-[#D4D4D8]">
+            <span className="font-mono font-medium text-[#0F172A]">{kpis.discovered_videos}</span>{' '}
+            discovered videos and{' '}
+            <span className="font-mono font-medium text-[#0F172A]">
               {kpis.total_videos - kpis.discovered_videos}
             </span>{' '}
-            baseline uploads.
+            channel baseline uploads.
           </>
         }
       />
 
-      {/* Swiss-grid typographic metric strip — no card clutter or icons */}
+      {/* Unified Glass Metric Strip */}
       <MetricStrip
         items={[
           {
@@ -103,77 +103,79 @@ export function OverviewPage() {
             sub:
               kpis.videos_with_interval_growth > 0
                 ? `${kpis.total_snapshots.toLocaleString()} snapshots stored`
-                : 'Needs 2+ snapshots · run Refresh later',
+                : 'Needs 2+ snapshots · refresh later',
             emphasis: kpis.videos_with_interval_growth > 0 ? 'positive' : 'default',
           },
         ]}
       />
 
-      {/* Analytical Band: Category Chart + Format Distribution */}
-      <div className="grid gap-8 border-b border-white/[0.07] pb-8 lg:grid-cols-12">
-        <div className="lg:col-span-8">
-          <div className="mb-4 flex items-baseline justify-between">
+      {/* Analytical Band — single cohesive glass surface split internally */}
+      <div className="surface-glass grid divide-y divide-slate-900/[0.06] overflow-hidden rounded-[12px] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+        <div className="p-6 lg:col-span-8">
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <h2 className="text-[13px] font-medium text-[#F3F3F5]">Category Distribution</h2>
-              <p className="mt-0.5 text-[12px] text-[#71717A]">
-                Discovered hits vs. total tracked videos
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+                Category Distribution
+              </h2>
+              <p className="mt-0.5 text-[12.5px] text-[#64748B]">
+                Discovered hits compared with total tracked videos
               </p>
             </div>
-            <div className="flex items-center gap-4 text-[11px] text-[#8A8A93]">
+            <div className="flex items-center gap-4 text-[12px] text-[#64748B]">
               <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-[2px] bg-[#818CF8]" />
+                <span className="h-2.5 w-2.5 rounded-[3px] bg-[#4F46E5]" />
                 Discovered
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-[2px] bg-[#27272A] ring-1 ring-white/10" />
+                <span className="h-2.5 w-2.5 rounded-[3px] bg-[#CBD5E1]" />
                 Total Tracked
               </span>
             </div>
           </div>
 
-          <div className="h-60">
+          <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={data.category_breakdown.slice(0, 8)}
-                margin={{ top: 4, right: 8, left: -18, bottom: 20 }}
-                barGap={3}
+                margin={{ top: 4, right: 8, left: -16, bottom: 20 }}
+                barGap={4}
               >
                 <CartesianGrid
-                  strokeDasharray="2 3"
+                  strokeDasharray="3 3"
                   stroke={TOKENS.chart.grid}
                   vertical={false}
                 />
                 <XAxis
                   dataKey="category_name"
-                  tick={{ fill: TOKENS.chart.axis, fontSize: 11 }}
+                  tick={{ fill: TOKENS.chart.axis, fontSize: 11.5 }}
                   axisLine={{ stroke: TOKENS.border.subtle }}
                   tickLine={false}
                   interval={0}
                   angle={-14}
                   textAnchor="end"
-                  height={44}
+                  height={46}
                 />
                 <YAxis
-                  tick={{ fill: TOKENS.chart.axis, fontSize: 11 }}
+                  tick={{ fill: TOKENS.chart.axis, fontSize: 11.5 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(255,255,255,0.03)' }}
+                  cursor={{ fill: 'rgba(79, 70, 229, 0.04)' }}
                   contentStyle={CHART_TOOLTIP_STYLE}
                 />
                 <Bar
                   dataKey="discovered_count"
                   name="Discovered"
                   fill={TOKENS.chart.primary}
-                  radius={[2, 2, 0, 0]}
+                  radius={[3, 3, 0, 0]}
                   maxBarSize={24}
                 />
                 <Bar
                   dataKey="video_count"
                   name="Total Tracked"
                   fill={TOKENS.chart.secondary}
-                  radius={[2, 2, 0, 0]}
+                  radius={[3, 3, 0, 0]}
                   maxBarSize={24}
                 />
               </BarChart>
@@ -181,14 +183,16 @@ export function OverviewPage() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between lg:col-span-4 lg:border-l lg:border-white/[0.06] lg:pl-8">
+        <div className="flex flex-col justify-between bg-[#F8FAFC]/55 p-6 lg:col-span-4">
           <div>
-            <h2 className="text-[13px] font-medium text-[#F3F3F5]">Format Split</h2>
-            <p className="mt-0.5 text-[12px] text-[#71717A]">
+            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+              Format Split
+            </h2>
+            <p className="mt-0.5 text-[12.5px] text-[#64748B]">
               Separated by duration bucket (&le;180s vs &gt;180s)
             </p>
 
-            <div className="mt-5 space-y-4">
+            <div className="mt-6 space-y-5">
               {data.format_breakdown.map((item) => {
                 const pct =
                   kpis.total_videos > 0
@@ -196,17 +200,17 @@ export function OverviewPage() {
                     : 0;
                 const isShort = item.bucket === '<=180s';
                 return (
-                  <div key={item.bucket} className="space-y-1.5">
-                    <div className="flex items-baseline justify-between text-[12px]">
-                      <span className="text-[#D4D4D8]">{item.label}</span>
-                      <span className="font-mono text-[11.5px] text-[#8A8A93] tabular-nums">
+                  <div key={item.bucket} className="space-y-2">
+                    <div className="flex items-baseline justify-between text-[13px]">
+                      <span className="font-medium text-[#0F172A]">{item.label}</span>
+                      <span className="font-mono text-[12px] text-[#64748B] tabular-nums">
                         {item.discovered_count} disc · {pct}%
                       </span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-900/[0.07]">
                       <div
                         className={`h-full rounded-full ${
-                          isShort ? 'bg-[#818CF8]' : 'bg-[#52525B]'
+                          isShort ? 'bg-[#4F46E5]' : 'bg-[#94A3B8]'
                         }`}
                         style={{ width: `${pct}%` }}
                       />
@@ -217,10 +221,13 @@ export function OverviewPage() {
             </div>
           </div>
 
-          <p className="mt-6 border-t border-white/[0.06] pt-3.5 text-[11.5px] leading-relaxed text-[#71717A]">
+          <p className="mt-6 border-t border-slate-900/[0.06] pt-4 text-[12px] leading-relaxed text-[#64748B]">
             YouTube Data API v3 does not expose a guaranteed Shorts flag. Signal uses{' '}
-            <code className="text-[#A1A1AA]">&le;180s</code> as a short-form proxy and compares
-            breakout peers strictly within the same duration bucket.
+            <code className="rounded bg-slate-900/[0.05] px-1 py-0.5 text-[11px] text-[#334155]">
+              &le;180s
+            </code>{' '}
+            as a short-form proxy and compares breakout peers strictly within the same duration
+            bucket.
           </p>
         </div>
       </div>
@@ -231,35 +238,37 @@ export function OverviewPage() {
         <div>
           <div className="mb-3 flex items-baseline justify-between">
             <div>
-              <h2 className="text-[13px] font-medium text-[#F3F3F5]">Top Breakout Outliers</h2>
-              <p className="mt-0.5 text-[12px] text-[#71717A]">
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+                Top Breakout Outliers
+              </h2>
+              <p className="mt-0.5 text-[12.5px] text-[#64748B]">
                 Highest multiple vs. same-channel recent peers
               </p>
             </div>
             <Link
               to="/breakout"
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A5B4FC] transition hover:text-white"
+              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#4F46E5] transition hover:text-[#3730A3]"
             >
-              View all <ArrowRight className="h-3 w-3" />
+              View all <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
-          <div className="divide-y divide-white/[0.05] border-y border-white/[0.07]">
+          <div className="surface-glass divide-y divide-slate-900/[0.055] overflow-hidden rounded-[12px]">
             {data.top_breakout.map((v) => (
               <div
                 key={v.id}
-                className="group flex items-center justify-between gap-3 py-2.5 transition-colors hover:bg-white/[0.02]"
+                className="group flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[#4F46E5]/[0.028]"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <Link
                     to={`/videos/${v.id}`}
-                    className="relative h-10 w-[72px] shrink-0 overflow-hidden rounded-[4px] bg-[#161619] ring-1 ring-white/[0.08]"
+                    className="relative h-11 w-[78px] shrink-0 overflow-hidden rounded-[5px] bg-[#E2E8F0] ring-1 ring-slate-900/[0.08]"
                   >
                     {v.thumbnail_url && (
                       <img src={v.thumbnail_url} alt="" className="h-full w-full object-cover" />
                     )}
                     {v.duration_seconds !== null && (
-                      <span className="absolute bottom-0.5 right-0.5 rounded-[2px] bg-black/80 px-1 font-mono text-[9px] text-white">
+                      <span className="absolute bottom-0.5 right-0.5 rounded-[2px] bg-slate-950/80 px-1 font-mono text-[9px] text-white">
                         {formatDuration(v.duration_seconds)}
                       </span>
                     )}
@@ -267,12 +276,12 @@ export function OverviewPage() {
                   <div className="min-w-0">
                     <Link
                       to={`/videos/${v.id}`}
-                      className="line-clamp-1 text-[13px] font-medium text-[#EDEDEF] transition-colors hover:text-[#A5B4FC]"
+                      className="line-clamp-1 text-[13.5px] font-medium text-[#0F172A] transition-colors hover:text-[#4F46E5]"
                     >
                       {v.title}
                     </Link>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[#71717A]">
-                      <span className="truncate text-[#A1A1AA]">{v.channel_title}</span>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#64748B]">
+                      <span className="truncate font-medium text-[#475569]">{v.channel_title}</span>
                       <span>·</span>
                       <span className="font-mono tabular-nums">{formatCompact(v.view_count)}</span>
                       <FormatBadge bucket={v.duration_bucket} />
@@ -288,7 +297,7 @@ export function OverviewPage() {
                     href={v.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[#52525B] transition hover:text-[#F3F3F5]"
+                    className="text-[#94A3B8] transition hover:text-[#0F172A]"
                   >
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>
@@ -302,10 +311,10 @@ export function OverviewPage() {
         <div>
           <div className="mb-3 flex items-baseline justify-between">
             <div>
-              <h2 className="text-[13px] font-medium text-[#F3F3F5]">
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A]">
                 {usingInterval ? 'Top Observed Velocity' : 'Top Lifetime Average VPH'}
               </h2>
-              <p className="mt-0.5 text-[12px] text-[#71717A]">
+              <p className="mt-0.5 text-[12.5px] text-[#64748B]">
                 {usingInterval
                   ? 'Ranked by observed interval views/hour'
                   : 'Ranked by lifetime average views/hour (1 snapshot)'}
@@ -313,28 +322,28 @@ export function OverviewPage() {
             </div>
             <Link
               to="/trending"
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A5B4FC] transition hover:text-white"
+              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#4F46E5] transition hover:text-[#3730A3]"
             >
-              View all <ArrowRight className="h-3 w-3" />
+              View all <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
-          <div className="divide-y divide-white/[0.05] border-y border-white/[0.07]">
+          <div className="surface-glass divide-y divide-slate-900/[0.055] overflow-hidden rounded-[12px]">
             {data.top_trending.map((v) => (
               <div
                 key={v.id}
-                className="group flex items-center justify-between gap-3 py-2.5 transition-colors hover:bg-white/[0.02]"
+                className="group flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[#4F46E5]/[0.028]"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <Link
                     to={`/videos/${v.id}`}
-                    className="relative h-10 w-[72px] shrink-0 overflow-hidden rounded-[4px] bg-[#161619] ring-1 ring-white/[0.08]"
+                    className="relative h-11 w-[78px] shrink-0 overflow-hidden rounded-[5px] bg-[#E2E8F0] ring-1 ring-slate-900/[0.08]"
                   >
                     {v.thumbnail_url && (
                       <img src={v.thumbnail_url} alt="" className="h-full w-full object-cover" />
                     )}
                     {v.duration_seconds !== null && (
-                      <span className="absolute bottom-0.5 right-0.5 rounded-[2px] bg-black/80 px-1 font-mono text-[9px] text-white">
+                      <span className="absolute bottom-0.5 right-0.5 rounded-[2px] bg-slate-950/80 px-1 font-mono text-[9px] text-white">
                         {formatDuration(v.duration_seconds)}
                       </span>
                     )}
@@ -342,12 +351,12 @@ export function OverviewPage() {
                   <div className="min-w-0">
                     <Link
                       to={`/videos/${v.id}`}
-                      className="line-clamp-1 text-[13px] font-medium text-[#EDEDEF] transition-colors hover:text-[#A5B4FC]"
+                      className="line-clamp-1 text-[13.5px] font-medium text-[#0F172A] transition-colors hover:text-[#4F46E5]"
                     >
                       {v.title}
                     </Link>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[#71717A]">
-                      <span className="truncate text-[#A1A1AA]">{v.channel_title}</span>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#64748B]">
+                      <span className="truncate font-medium text-[#475569]">{v.channel_title}</span>
                       <span>·</span>
                       <span>{formatRelativeAge(v.published_at)}</span>
                       <FormatBadge bucket={v.duration_bucket} />
@@ -356,8 +365,8 @@ export function OverviewPage() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span
-                    className={`font-mono text-[12px] font-medium tabular-nums ${
-                      usingInterval ? 'text-[#34D399]' : 'text-[#E4E4E7]'
+                    className={`font-mono text-[12.5px] font-semibold tabular-nums ${
+                      usingInterval ? 'text-[#059669]' : 'text-[#0F172A]'
                     }`}
                   >
                     {formatVph(usingInterval ? v.interval_views_per_hour : v.avg_views_per_hour)}
@@ -366,7 +375,7 @@ export function OverviewPage() {
                     href={v.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[#52525B] transition hover:text-[#F3F3F5]"
+                    className="text-[#94A3B8] transition hover:text-[#0F172A]"
                   >
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>

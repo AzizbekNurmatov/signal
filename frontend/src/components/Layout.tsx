@@ -54,16 +54,16 @@ function routeBreadcrumb(pathname: string): string {
 function SignalMark() {
   return (
     <svg
-      width="16"
-      height="16"
+      width="17"
+      height="17"
       viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
       className="shrink-0"
     >
-      <rect x="1.5" y="9.5" width="2.5" height="5" rx="0.75" fill="#71717A" />
-      <rect x="6.75" y="5.5" width="2.5" height="9" rx="0.75" fill="#A1A1AA" />
-      <rect x="12" y="1.5" width="2.5" height="13" rx="0.75" fill="#818CF8" />
+      <rect x="1.5" y="9.5" width="2.5" height="5" rx="0.75" fill="#94A3B8" />
+      <rect x="6.75" y="5.5" width="2.5" height="9" rx="0.75" fill="#475569" />
+      <rect x="12" y="1.5" width="2.5" height="13" rx="0.75" fill="#4F46E5" />
     </svg>
   );
 }
@@ -137,22 +137,24 @@ export function Layout({ children }: { children?: ReactNode }) {
 
   return (
     <AppContext.Provider value={{ refreshVersion, bumpRefresh, overviewMeta }}>
-      <div className="flex min-h-screen bg-[#0A0A0B] text-[#F3F3F5]">
-        {/* Slim Sidebar */}
-        <aside className="sticky top-0 hidden h-screen w-[212px] shrink-0 flex-col border-r border-white/[0.06] bg-[#0C0C0E] lg:flex">
-          <div className="flex h-12 items-center justify-between px-4">
-            <div className="flex items-center gap-2">
+      <div className="flex min-h-screen text-[#0F172A]">
+        {/* Slim Translucent Sidebar */}
+        <aside className="sticky top-0 hidden h-screen w-[220px] shrink-0 flex-col border-r border-slate-900/[0.07] bg-[#EEF0F7]/70 backdrop-blur-md lg:flex">
+          <div className="flex h-14 items-center justify-between px-4">
+            <div className="flex items-center gap-2.5">
               <SignalMark />
-              <span className="text-[14px] font-medium tracking-[-0.02em] text-[#F3F3F5]">
+              <span className="text-[15px] font-semibold tracking-[-0.025em] text-[#0F172A]">
                 Signal
               </span>
             </div>
-            <span className="font-mono text-[10px] text-[#52525B]">v2</span>
+            <span className="rounded bg-slate-900/[0.05] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#64748B]">
+              v2
+            </span>
           </div>
 
-          <nav className="flex-1 space-y-0.5 px-2.5 py-2">
-            <div className="px-2 pb-1.5 pt-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#52525B]">
-              Research
+          <nav className="flex-1 space-y-0.5 px-3 py-2">
+            <div className="px-2.5 pb-1.5 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">
+              Workspace
             </div>
             {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
               <NavLink
@@ -160,30 +162,27 @@ export function Layout({ children }: { children?: ReactNode }) {
                 to={to}
                 end={end}
                 className={({ isActive }) =>
-                  `group relative flex h-8 items-center justify-between rounded-[6px] px-2.5 text-[13px] font-medium transition-colors ${
+                  `group relative flex h-9 items-center justify-between rounded-[7px] px-2.5 text-[13.5px] font-medium transition-all ${
                     isActive
-                      ? 'bg-white/[0.065] text-[#F3F3F5]'
-                      : 'text-[#8A8A93] hover:bg-white/[0.03] hover:text-[#E4E4E7]'
+                      ? 'bg-white/90 text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.06]'
+                      : 'text-[#475569] hover:bg-white/50 hover:text-[#0F172A]'
                   }`
                 }
               >
                 {({ isActive }) => (
                   <>
-                    {isActive && (
-                      <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-r bg-[#818CF8]" />
-                    )}
                     <span className="flex items-center gap-2.5">
                       <Icon
-                        className={`h-[14px] w-[14px] transition-colors ${
+                        className={`h-[15px] w-[15px] transition-colors ${
                           isActive
-                            ? 'text-[#A5B4FC]'
-                            : 'text-[#6E6E77] group-hover:text-[#A1A1AA]'
+                            ? 'text-[#4F46E5]'
+                            : 'text-[#64748B] group-hover:text-[#334155]'
                         }`}
                       />
                       {label}
                     </span>
                     {label === 'Watchlist' && watchlistCount > 0 && (
-                      <span className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
+                      <span className="rounded-full bg-[#4F46E5]/[0.10] px-1.5 py-[1px] font-mono text-[11px] font-medium text-[#4338CA] tabular-nums">
                         {watchlistCount}
                       </span>
                     )}
@@ -193,15 +192,15 @@ export function Layout({ children }: { children?: ReactNode }) {
             ))}
           </nav>
 
-          {/* Understated local DB status footer */}
-          <div className="border-t border-white/[0.06] px-4 py-3 text-[11px] text-[#71717A]">
+          {/* Local DB status footer */}
+          <div className="border-t border-slate-900/[0.06] px-4 py-3.5 text-[11.5px] text-[#64748B]">
             <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#34D399]/80" />
-              <span className="truncate font-mono text-[11px] text-[#A1A1AA]">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#059669]" />
+              <span className="truncate font-mono text-[11.5px] font-medium text-[#334155]">
                 {overviewMeta?.database ?? 'youtube.sqlite'}
               </span>
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[10.5px] text-[#52525B] tabular-nums">
+            <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] text-[#64748B] tabular-nums">
               <span>{overviewMeta?.kpis.total_videos ?? '—'} vids</span>
               <span>·</span>
               <span>{overviewMeta?.kpis.total_channels ?? '—'} ch</span>
@@ -213,21 +212,22 @@ export function Layout({ children }: { children?: ReactNode }) {
 
         {/* Main Column */}
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Translucent Hairline Header */}
-          <header className="sticky top-0 z-20 flex h-12 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0A0A0B]/80 px-5 backdrop-blur-md lg:px-8">
+          {/* Translucent Glass Header */}
+          <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-900/[0.065] bg-[#F5F6FA]/80 px-5 backdrop-blur-xl lg:px-9">
             <div className="flex items-center gap-3">
-              {/* Mobile Nav */}
               <div className="flex items-center gap-1 lg:hidden">
                 <SignalMark />
-                <div className="ml-1 flex items-center gap-0.5">
+                <div className="ml-1.5 flex items-center gap-0.5">
                   {NAV_ITEMS.map(({ to, label, end }) => (
                     <NavLink
                       key={to}
                       to={to}
                       end={end}
                       className={({ isActive }) =>
-                        `rounded-[5px] px-2 py-1 text-[12px] font-medium ${
-                          isActive ? 'bg-white/[0.08] text-[#F3F3F5]' : 'text-[#8A8A93]'
+                        `rounded-[6px] px-2 py-1 text-[12px] font-medium ${
+                          isActive
+                            ? 'bg-white text-[#0F172A] shadow-xs'
+                            : 'text-[#64748B]'
                         }`
                       }
                     >
@@ -236,16 +236,16 @@ export function Layout({ children }: { children?: ReactNode }) {
                   ))}
                 </div>
               </div>
-              <span className="hidden text-[12.5px] font-medium text-[#A1A1AA] lg:inline">
+              <span className="hidden text-[13px] font-medium text-[#64748B] lg:inline">
                 {routeBreadcrumb(location.pathname)}
               </span>
             </div>
 
-            <div className="flex items-center gap-3">
-              <span className="hidden font-mono text-[11px] text-[#71717A] sm:inline">
+            <div className="flex items-center gap-3.5">
+              <span className="hidden font-mono text-[11.5px] text-[#64748B] sm:inline">
                 Observed {formatDateTime(overviewMeta?.observation_window.last_observed_at)}
               </span>
-              <span className="hidden h-3 w-[1px] bg-white/[0.08] sm:inline-block" />
+              <span className="hidden h-3.5 w-[1px] bg-slate-900/[0.09] sm:inline-block" />
               <button
                 onClick={handleRefresh}
                 disabled={refreshStatus?.is_running}
@@ -254,10 +254,10 @@ export function Layout({ children }: { children?: ReactNode }) {
                     ? 'YOUTUBE_API_KEY not configured in .env'
                     : 'Run V1 refresh pipeline to collect new snapshots for tracked videos and channels'
                 }
-                className="inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-white/[0.10] bg-white/[0.03] px-2.5 text-[12px] font-medium text-[#E4E4E7] transition hover:border-white/[0.18] hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
+                className="surface-control inline-flex h-8 items-center gap-1.5 rounded-[7px] px-3 text-[12.5px] font-medium text-[#0F172A] transition hover:border-slate-900/[0.18] hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <RefreshCw
-                  className={`h-3 w-3 text-[#A5B4FC] ${
+                  className={`h-3.5 w-3.5 text-[#4F46E5] ${
                     refreshStatus?.is_running ? 'animate-spin' : ''
                   }`}
                 />
@@ -268,30 +268,30 @@ export function Layout({ children }: { children?: ReactNode }) {
 
           {/* Refresh feedback banner */}
           {(refreshNotice || refreshError) && (
-            <div className="border-b border-white/[0.06] bg-[#111113] px-5 py-2 lg:px-8">
+            <div className="border-b border-slate-900/[0.07] bg-white/80 px-5 py-2.5 backdrop-blur-md lg:px-9">
               {refreshNotice && (
-                <div className="mx-auto flex max-w-[1360px] items-center justify-between text-[12px] text-[#D4D4D8]">
+                <div className="mx-auto flex max-w-[1360px] items-center justify-between text-[12.5px] text-[#0F172A]">
                   <span className="flex items-center gap-2">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#34D399]" />
+                    <CheckCircle2 className="h-4 w-4 text-[#059669]" />
                     {refreshNotice}
                   </span>
                   <button
                     onClick={() => setRefreshNotice(null)}
-                    className="text-[#71717A] hover:text-[#E4E4E7]"
+                    className="text-[#64748B] hover:text-[#0F172A]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               )}
               {refreshError && (
-                <div className="mx-auto flex max-w-[1360px] items-center justify-between text-[12px] text-[#FCA5A5]">
+                <div className="mx-auto flex max-w-[1360px] items-center justify-between text-[12.5px] text-[#991B1B]">
                   <span className="flex items-center gap-2">
-                    <AlertTriangle className="h-3.5 w-3.5 text-[#F87171]" />
+                    <AlertTriangle className="h-4 w-4 text-[#DC2626]" />
                     {refreshError}
                   </span>
                   <button
                     onClick={() => setRefreshError(null)}
-                    className="text-[#FCA5A5]/70 hover:text-white"
+                    className="text-[#991B1B]/70 hover:text-[#991B1B]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -301,7 +301,7 @@ export function Layout({ children }: { children?: ReactNode }) {
           )}
 
           {/* Main Content */}
-          <main className="mx-auto w-full max-w-[1360px] flex-1 px-5 py-7 lg:px-8">
+          <main className="mx-auto w-full max-w-[1360px] flex-1 px-5 py-8 lg:px-9">
             {children ?? <Outlet />}
           </main>
         </div>
