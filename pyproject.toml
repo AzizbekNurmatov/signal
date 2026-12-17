@@ -15,11 +15,13 @@ dependencies = [
     "isodate>=0.6,<1",
     "fastapi>=0.115,<1",
     "uvicorn[standard]>=0.32,<1",
+    "scikit-learn>=1.5,<2",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1", "httpx>=0.27,<1"]
 notebook = ["jupyterlab>=4,<5", "matplotlib>=3.8,<4"]
+semantic = ["sentence-transformers>=3,<5"]
 
 [project.scripts]
 yt = "yt_analytics.cli:main"

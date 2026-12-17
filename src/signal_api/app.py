@@ -16,6 +16,16 @@ from pydantic import BaseModel
 from yt_analytics.db import connect
 
 from .config import resolve_db_path
+from .niche_radar_service import (
+    NicheAnalysisManager,
+    get_niche_detail,
+    get_niche_history,
+    get_niche_patterns,
+    get_niche_radar_overview,
+    get_niche_videos,
+    query_niche_radar_niches,
+    update_niche_label,
+)
 from .service import (
     RefreshManager,
     add_channel_to_watchlist,
@@ -43,6 +53,14 @@ class WatchlistPayload(BaseModel):
     notes: str = ""
 
 
+class NicheRenamePayload(BaseModel):
+    custom_label: str | None = None
+
+
+class NicheAnalyzePayload(BaseModel):
+    force_recompute: bool = False
+
+
 def create_app(
     db_path: str | Path | None = None,
     client_factory=None,
@@ -51,6 +69,9 @@ def create_app(
 ) -> FastAPI:
     resolved_db = resolve_db_path(db_path)
     refresh_manager = RefreshManager(resolved_db, client_factory=client_factory)
+    niche_manager = NicheAnalysisManager(
+        resolved_db, allow_derived_metrics=allow_derived_metrics
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -61,8 +82,8 @@ def create_app(
 
     app = FastAPI(
         title="Signal YouTube Research API",
-        version="3.0.0",
-        description="Local FastAPI backend serving Signal V3 historical SQLite data and trend analytics.",
+        version="4.0.0",
+        description="Local FastAPI backend serving Signal V4 historical analytics, trends, and Niche Radar.",
         lifespan=lifespan,
     )
 
@@ -81,6 +102,7 @@ def create_app(
 
     app.state.db_path = resolved_db
     app.state.refresh_manager = refresh_manager
+    app.state.niche_manager = niche_manager
 
     def _open_read():
         return connect(resolved_db, prune_expired=False)
@@ -94,7 +116,7 @@ def create_app(
             snapshots = int(conn.execute("SELECT COUNT(*) FROM video_snapshots").fetchone()[0])
             return {
                 "status": "ok",
-                "version": "3.0.0",
+                "version": "4.0.0",
                 "database": resolved_db.name,
                 "videos": videos,
                 "channels": channels,
@@ -468,6 +490,143 @@ def create_app(
         conn = _open_read()
         try:
             return get_quota_status(conn)
+        finally:
+            conn.close()
+
+    # --- V4 Niche Radar endpoints ---
+
+    @app.get("/api/niche-radar/overview")
+    def niche_radar_overview(
+        content_type: str = Query("all", pattern="^(all|long_form|short_form)$"),
+    ) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return get_niche_radar_overview(
+                conn,
+                resolved_db,
+                content_type=content_type,
+                allow_derived_metrics=allow_derived_metrics,
+            )
+        finally:
+            conn.close()
+
+    @app.get("/api/niche-radar/niches")
+    def niche_radar_list(
+        q: str | None = Query(None),
+        broad_category: str | None = Query(None),
+        content_type: str = Query("long_form", pattern="^(all|long_form|short_form)$"),
+        days: int | None = Query(None, ge=1, le=3650),
+        min_confidence: str | None = Query(None, pattern="^(all|high|moderate|low|insufficient)$"),
+        include_insufficient: bool = Query(True),
+        sort_by: str = Query("opportunity_score"),
+        sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(25, ge=1, le=200),
+    ) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return query_niche_radar_niches(
+                conn,
+                q=q,
+                broad_category=broad_category,
+                content_type=content_type,
+                days=days,
+                min_confidence=None if min_confidence == "all" else min_confidence,
+                include_insufficient=include_insufficient,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                page=page,
+                page_size=page_size,
+                allow_derived_metrics=allow_derived_metrics,
+            )
+        finally:
+            conn.close()
+
+    @app.get("/api/niche-radar/niches/{niche_id}")
+    def niche_radar_detail(niche_id: str) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            detail = get_niche_detail(
+                conn, niche_id, allow_derived_metrics=allow_derived_metrics
+            )
+            if detail is None:
+                raise HTTPException(status_code=404, detail="Niche not found")
+            return detail
+        finally:
+            conn.close()
+
+    @app.get("/api/niche-radar/niches/{niche_id}/history")
+    def niche_radar_history(niche_id: str) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            history = get_niche_history(conn, niche_id)
+            if history is None:
+                raise HTTPException(status_code=404, detail="Niche not found")
+            return history
+        finally:
+            conn.close()
+
+    @app.get("/api/niche-radar/niches/{niche_id}/videos")
+    def niche_radar_videos(
+        niche_id: str,
+        small_creators_only: bool = Query(False),
+        breakouts_only: bool = Query(False),
+        sort_by: str = Query("view_count"),
+        sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
+        limit: int = Query(50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            res = get_niche_videos(
+                conn,
+                niche_id,
+                small_creators_only=small_creators_only,
+                breakouts_only=breakouts_only,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                limit=limit,
+                allow_derived_metrics=allow_derived_metrics,
+            )
+            if res is None:
+                raise HTTPException(status_code=404, detail="Niche not found")
+            return res
+        finally:
+            conn.close()
+
+    @app.get("/api/niche-radar/niches/{niche_id}/patterns")
+    def niche_radar_patterns(niche_id: str) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            res = get_niche_patterns(conn, niche_id)
+            if res is None:
+                raise HTTPException(status_code=404, detail="Niche not found")
+            return res
+        finally:
+            conn.close()
+
+    @app.patch("/api/niche-radar/niches/{niche_id}")
+    def niche_radar_rename(niche_id: str, payload: NicheRenamePayload) -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            updated = update_niche_label(conn, niche_id, payload.custom_label)
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Niche not found")
+            return updated
+        finally:
+            conn.close()
+
+    @app.post("/api/niche-radar/analyze")
+    def niche_radar_trigger_analyze(
+        payload: NicheAnalyzePayload | None = None,
+    ) -> dict[str, Any]:
+        force = payload.force_recompute if payload else False
+        return niche_manager.trigger(force_recompute=force, synchronous=False)
+
+    @app.get("/api/niche-radar/status")
+    def niche_radar_status() -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return niche_manager.get_status(conn)
         finally:
             conn.close()
 

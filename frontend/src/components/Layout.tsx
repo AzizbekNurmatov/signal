@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Bookmark,
   CheckCircle2,
+  Compass,
   Flame,
   Layers,
   LayoutGrid,
@@ -36,6 +37,7 @@ export function useAppContext() {
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutGrid, end: true },
+  { to: '/niche-radar', label: 'Niche Radar', icon: Compass },
   { to: '/trending', label: 'Trends', icon: TrendingUp },
   { to: '/breakout', label: 'Breakout', icon: Flame },
   { to: '/niches', label: 'Niches', icon: Layers },
@@ -46,6 +48,8 @@ const NAV_ITEMS = [
 
 function routeBreadcrumb(pathname: string): string {
   if (pathname === '/') return 'Overview';
+  if (pathname.startsWith('/niche-radar/')) return 'Niche Radar / Detail';
+  if (pathname.startsWith('/niche-radar')) return 'Niche Radar';
   if (pathname.startsWith('/trending') || pathname.startsWith('/trends')) return 'Trends';
   if (pathname.startsWith('/breakout')) return 'Breakout';
   if (pathname.startsWith('/niches')) return 'Niche Intelligence';
@@ -154,7 +158,7 @@ export function Layout({ children }: { children?: ReactNode }) {
               </span>
             </div>
             <span className="rounded bg-slate-900/[0.05] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#64748B]">
-              v3
+              v4
             </span>
           </div>
 
@@ -310,8 +314,8 @@ export function Layout({ children }: { children?: ReactNode }) {
           <main className="mx-auto w-full max-w-[1360px] flex-1 px-5 py-8 lg:px-9">
             {children ?? <Outlet />}
             <footer className="mt-12 border-t border-slate-900/[0.06] pt-4 text-[11.5px] text-[#94A3B8]">
-              Signal V3 · Local exploratory metrics from point-in-time YouTube Data API v3
-              observations — not official YouTube analytics.
+              Signal V4 · Local exploratory metrics &amp; semantic niche intelligence from
+              point-in-time YouTube Data API v3 observations — not official YouTube analytics.
             </footer>
           </main>
         </div>

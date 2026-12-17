@@ -14,15 +14,18 @@ from dotenv import load_dotenv
 
 from .analytics import load_metrics, validate
 from .api import APIError, YouTubeClient
+from .clustering import rename_niche
 from .config import (
     DERIVED_METRICS_DISCLOSURE,
     load_compliance_config,
+    load_niche_analysis_config,
     load_scheduler_config,
 )
 from .db import connect, prune
 from .demo import seed, seed_v3_trajectories
 from .dev import DevStartupError, run_dev
 from .ingest import discover, refresh
+from .niche_pipeline import run_niche_analysis
 from .quota import get_quota_report
 from .scheduler import CollectionScheduler, get_scheduler_status, run_collection
 from .trends import compute_niche_trends
@@ -52,6 +55,11 @@ def parser():
         "--v3",
         action="store_true",
         help="Also seed multi-snapshot V3 synthetic trend trajectories",
+    )
+    dm.add_argument(
+        "--v4",
+        action="store_true",
+        help="Seed V4 synthetic multi-niche dataset and run niche analysis",
     )
 
     sub.add_parser("categories", help="List US video categories from YouTube")
@@ -183,6 +191,33 @@ def parser():
     dv.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default 127.0.0.1)")
     dv.add_argument("--api-port", type=bounded(1024, 65535), default=8000, help="Backend port")
     dv.add_argument("--web-port", type=bounded(1024, 65535), default=5173, help="Frontend port")
+
+    # --- V4 Niche Radar Commands ---
+    nc = sub.add_parser("niches", help="V4 semantic niche discovery, clustering, and opportunity scoring")
+    nc_sub = nc.add_subparsers(dest="niches_command", required=True)
+
+    nc_an = nc_sub.add_parser("analyze", help="Run categorization, embeddings, clustering, and scoring")
+    nc_an.add_argument("--model", help="Embedding model name (default: all-MiniLM-L6-v2)")
+    nc_an.add_argument("--min-cluster-size", type=bounded(2, 100), help="Minimum videos per niche cluster")
+    nc_an.add_argument("--force-recompute", action="store_true", help="Recompute cached classifications/embeddings")
+    nc_an.add_argument(
+        "--allow-derived-metrics",
+        action="store_true",
+        default=None,
+        help="Enable derived metrics for synthetic fixtures or approved projects",
+    )
+
+    nc_ls = nc_sub.add_parser("list", help="List discovered niches ranked by opportunity score")
+    nc_ls.add_argument(
+        "--content-type",
+        choices=["long_form", "short_form", "all"],
+        default="all",
+    )
+    nc_ls.add_argument("--limit", type=bounded(1, 200), default=20)
+
+    nc_rn = nc_sub.add_parser("rename", help="Manually rename a discovered niche")
+    nc_rn.add_argument("niche_id", help="Niche ID (from 'yt niches list')")
+    nc_rn.add_argument("label", help="New custom label (pass empty string to reset to auto label)")
 
     return p
 
@@ -318,11 +353,72 @@ def main():
             )
         elif args.command == "demo":
             n = seed(conn)
-            if args.v3:
+            if args.v3 or args.v4:
                 n += seed_v3_trajectories(conn)
-            print(f"Seeded {n} SYNTHETIC videos in {db_path}")
-            print(f"Next: yt --db {db_path} analyze --allow-derived-metrics")
-            print(f"Or:   yt --db {db_path} trends --allow-derived-metrics")
+            if args.v4:
+                from .demo import seed_v4_niches
+
+                n += seed_v4_niches(conn)
+                res = run_niche_analysis(
+                    conn,
+                    allow_derived_metrics=True,
+                    trigger_source="demo",
+                )
+                print(
+                    f"Seeded {n} SYNTHETIC videos and discovered "
+                    f"{res.get('niches_discovered', 0)} niches in {db_path}"
+                )
+                print(f"Next: yt --db {db_path} niches list")
+            else:
+                print(f"Seeded {n} SYNTHETIC videos in {db_path}")
+                print(f"Next: yt --db {db_path} analyze --allow-derived-metrics")
+                print(f"Or:   yt --db {db_path} trends --allow-derived-metrics")
+        elif args.command == "niches":
+            if args.niches_command == "analyze":
+                cfg = load_niche_analysis_config()
+                if args.model:
+                    cfg = replace(cfg, embedding_model=args.model)
+                if args.min_cluster_size is not None:
+                    cfg = replace(cfg, min_cluster_size=args.min_cluster_size)
+                res = run_niche_analysis(
+                    conn,
+                    config=cfg,
+                    allow_derived_metrics=args.allow_derived_metrics,
+                    trigger_source="cli",
+                    force_recompute=args.force_recompute,
+                )
+                print(json.dumps(res, indent=2))
+                if res.get("status") == "failed":
+                    p.exit(1, f"Niche analysis failed: {res.get('message')}\n")
+            elif args.niches_command == "list":
+                rows = conn.execute(
+                    """
+                    SELECT n.id, COALESCE(n.custom_label, n.auto_label) AS name,
+                           n.broad_category, n.content_type,
+                           s.opportunity_score, s.confidence_label, s.sampled_videos,
+                           s.unique_creators, s.breakout_frequency, s.small_creator_breakout_rate
+                    FROM niches n
+                    JOIN niche_metric_snapshots s ON s.niche_id = n.id
+                    WHERE n.is_active = 1
+                      AND s.id = (SELECT MAX(t.id) FROM niche_metric_snapshots t WHERE t.niche_id = n.id)
+                      AND (? = 'all' OR n.content_type = ?)
+                    ORDER BY
+                        CASE WHEN s.opportunity_score IS NULL THEN 1 ELSE 0 END ASC,
+                        s.opportunity_score DESC,
+                        s.sampled_videos DESC
+                    LIMIT ?
+                    """,
+                    (args.content_type, args.content_type, args.limit),
+                ).fetchall()
+                if not rows:
+                    print("No discovered niches yet. Run 'yt niches analyze' first.")
+                else:
+                    print(json.dumps([dict(r) for r in rows], indent=2))
+            elif args.niches_command == "rename":
+                updated = rename_niche(conn, args.niche_id, args.label)
+                if updated is None:
+                    p.exit(1, f"Niche not found: {args.niche_id}\n")
+                print(json.dumps(updated, indent=2))
         elif args.command == "discover":
             count, total, warnings = discover(
                 client,

@@ -6,6 +6,7 @@ authorized via ComplianceConfig.
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -42,7 +43,7 @@ CREATE TABLE IF NOT EXISTS videos (
  id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, title TEXT NOT NULL,
  description TEXT, published_at TEXT NOT NULL, category_id TEXT,
  duration_seconds INTEGER, thumbnail_url TEXT, live_status TEXT,
- fetched_at TEXT NOT NULL
+ fetched_at TEXT NOT NULL, tags_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_videos_channel ON videos(channel_id);
 CREATE INDEX IF NOT EXISTS idx_videos_published ON videos(published_at);
@@ -136,6 +137,128 @@ CREATE TABLE IF NOT EXISTS collection_locks (
  acquired_at TEXT NOT NULL,
  expires_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS video_embeddings (
+ video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+ model_name TEXT NOT NULL,
+ model_version TEXT NOT NULL,
+ content_hash TEXT NOT NULL,
+ dimensions INTEGER NOT NULL,
+ embedding_blob BLOB NOT NULL,
+ created_at TEXT NOT NULL,
+ PRIMARY KEY(video_id, model_name)
+);
+CREATE INDEX IF NOT EXISTS idx_video_embeddings_model ON video_embeddings(model_name);
+CREATE TABLE IF NOT EXISTS video_classifications (
+ video_id TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+ broad_category TEXT NOT NULL,
+ broad_category_confidence REAL,
+ content_format TEXT NOT NULL,
+ content_format_confidence REAL,
+ format_signals_json TEXT,
+ classifier_version TEXT NOT NULL,
+ content_hash TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_video_classifications_cat ON video_classifications(broad_category);
+CREATE INDEX IF NOT EXISTS idx_video_classifications_fmt ON video_classifications(content_format);
+CREATE TABLE IF NOT EXISTS niches (
+ id TEXT PRIMARY KEY,
+ slug TEXT NOT NULL,
+ auto_label TEXT NOT NULL,
+ custom_label TEXT,
+ description TEXT,
+ broad_category TEXT,
+ content_type TEXT NOT NULL,
+ keywords_json TEXT,
+ representative_titles_json TEXT,
+ centroid_blob BLOB,
+ centroid_model TEXT,
+ is_active INTEGER NOT NULL DEFAULT 1,
+ first_discovered_at TEXT NOT NULL,
+ last_seen_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_niches_active_type ON niches(is_active, content_type);
+CREATE INDEX IF NOT EXISTS idx_niches_broad_cat ON niches(broad_category);
+CREATE TABLE IF NOT EXISTS niche_analysis_runs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ status TEXT NOT NULL,
+ started_at TEXT NOT NULL,
+ finished_at TEXT,
+ duration_seconds REAL,
+ trigger_source TEXT DEFAULT 'manual',
+ embedding_model TEXT,
+ embedding_backend TEXT,
+ clustering_algorithm TEXT,
+ scoring_version TEXT,
+ videos_analyzed INTEGER DEFAULT 0,
+ embeddings_computed INTEGER DEFAULT 0,
+ embeddings_cached INTEGER DEFAULT 0,
+ niches_discovered INTEGER DEFAULT 0,
+ unclassified_videos INTEGER DEFAULT 0,
+ message TEXT,
+ warnings_json TEXT,
+ config_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_niche_runs_started ON niche_analysis_runs(started_at);
+CREATE TABLE IF NOT EXISTS video_niche_assignments (
+ video_id TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+ niche_id TEXT REFERENCES niches(id) ON DELETE SET NULL,
+ content_type TEXT NOT NULL,
+ assignment_status TEXT NOT NULL,
+ similarity_score REAL,
+ cluster_probability REAL,
+ run_id INTEGER REFERENCES niche_analysis_runs(id) ON DELETE SET NULL,
+ assigned_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_vna_niche ON video_niche_assignments(niche_id);
+CREATE INDEX IF NOT EXISTS idx_vna_status ON video_niche_assignments(assignment_status);
+CREATE TABLE IF NOT EXISTS niche_metric_snapshots (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ niche_id TEXT NOT NULL REFERENCES niches(id) ON DELETE CASCADE,
+ run_id INTEGER REFERENCES niche_analysis_runs(id) ON DELETE SET NULL,
+ observed_at TEXT NOT NULL,
+ content_type TEXT NOT NULL,
+ sampled_videos INTEGER NOT NULL,
+ unique_creators INTEGER NOT NULL,
+ median_views REAL,
+ total_views INTEGER,
+ median_avg_vph REAL,
+ median_interval_vph REAL,
+ median_growth_pct_24h REAL,
+ median_crp REAL,
+ median_views_to_subs REAL,
+ breakout_count INTEGER NOT NULL DEFAULT 0,
+ breakout_frequency REAL,
+ recent_uploads_7d INTEGER DEFAULT 0,
+ recent_uploads_30d INTEGER DEFAULT 0,
+ median_subscribers REAL,
+ creator_concentration_hhi REAL,
+ top_creator_share REAL,
+ short_form_count INTEGER DEFAULT 0,
+ long_form_count INTEGER DEFAULT 0,
+ small_creator_video_count INTEGER DEFAULT 0,
+ small_creator_unique_count INTEGER DEFAULT 0,
+ small_creator_breakout_count INTEGER DEFAULT 0,
+ small_creator_breakout_rate REAL,
+ small_creator_success_rate REAL,
+ opportunity_score REAL,
+ opportunity_rank_eligible INTEGER NOT NULL DEFAULT 0,
+ is_provisional INTEGER NOT NULL DEFAULT 0,
+ confidence_score REAL,
+ confidence_label TEXT,
+ scoring_version TEXT,
+ score_breakdown_json TEXT,
+ confidence_breakdown_json TEXT,
+ creator_segments_json TEXT,
+ pattern_analysis_json TEXT,
+ format_distribution_json TEXT,
+ data_freshness_hours REAL,
+ metadata_completeness REAL,
+ UNIQUE(niche_id, run_id, content_type)
+);
+CREATE INDEX IF NOT EXISTS idx_nms_niche_time ON niche_metric_snapshots(niche_id, observed_at);
+CREATE INDEX IF NOT EXISTS idx_nms_run ON niche_metric_snapshots(run_id);
 """
 
 _COLLECTION_RUN_ADDITIVE_COLUMNS: dict[str, str] = {
@@ -148,17 +271,27 @@ _COLLECTION_RUN_ADDITIVE_COLUMNS: dict[str, str] = {
     "trigger_source": "TEXT DEFAULT 'manual'",
 }
 
+_VIDEOS_ADDITIVE_COLUMNS: dict[str, str] = {
+    "tags_json": "TEXT",
+}
+
 
 def migrate(conn: sqlite3.Connection) -> None:
-    """Apply additive, non-destructive V3 migrations to an existing V1/V2 SQLite database."""
+    """Apply additive, non-destructive V3/V4 migrations to an existing SQLite database."""
     conn.executescript(SCHEMA)
     existing_cols = {
         row["name"] for row in conn.execute("PRAGMA table_info(collection_runs)").fetchall()
+    }
+    existing_video_cols = {
+        row["name"] for row in conn.execute("PRAGMA table_info(videos)").fetchall()
     }
     with conn:
         for col_name, col_def in _COLLECTION_RUN_ADDITIVE_COLUMNS.items():
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE collection_runs ADD COLUMN {col_name} {col_def}")
+        for col_name, col_def in _VIDEOS_ADDITIVE_COLUMNS.items():
+            if col_name not in existing_video_cols:
+                conn.execute(f"ALTER TABLE videos ADD COLUMN {col_name} {col_def}")
 
 
 def connect(
@@ -328,13 +461,19 @@ def save(
                 (thumbs[k]["url"] for k in ("maxres", "high", "medium", "default") if k in thumbs),
                 None,
             )
+            tags = s.get("tags")
+            tags_json = json.dumps(tags) if isinstance(tags, list) else None
             conn.execute(
-                """INSERT INTO videos VALUES(?,?,?,?,?,?,?,?,?,?)
+                """INSERT INTO videos (
+                  id, channel_id, title, description, published_at, category_id,
+                  duration_seconds, thumbnail_url, live_status, fetched_at, tags_json
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
               ON CONFLICT(id) DO UPDATE SET channel_id=excluded.channel_id, title=excluded.title,
               description=excluded.description, published_at=excluded.published_at,
               category_id=excluded.category_id, duration_seconds=excluded.duration_seconds,
               thumbnail_url=excluded.thumbnail_url, live_status=excluded.live_status,
-              fetched_at=excluded.fetched_at""",
+              fetched_at=excluded.fetched_at,
+              tags_json=COALESCE(excluded.tags_json, videos.tags_json)""",
                 (
                     item["id"],
                     s["channelId"],
@@ -346,6 +485,7 @@ def save(
                     thumb,
                     s.get("liveBroadcastContent", "none"),
                     stamp,
+                    tags_json,
                 ),
             )
             # Historical snapshots are append-only: INSERT OR IGNORE preserves prior observations.

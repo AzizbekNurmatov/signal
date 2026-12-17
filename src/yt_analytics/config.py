@@ -238,3 +238,123 @@ def load_trend_thresholds() -> TrendThresholds:
         ),
         min_niche_sample_size=_env_int("YT_TREND_MIN_NICHE_SAMPLE", 3, low=1, high=100),
     )
+
+
+# --- V4 Niche Discovery & Market Intelligence Configuration ---
+
+NICHE_SCORING_VERSION = "v4.0"
+DEFAULT_EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+
+
+@dataclass(frozen=True)
+class CreatorSizeSegments:
+    """Configurable creator subscriber-count segment boundaries."""
+
+    micro_max: int = 1_000
+    small_max: int = 10_000
+    emerging_max: int = 100_000
+    established_max: int = 1_000_000
+
+    def classify(self, subscriber_count: int | float | None, hidden: bool = False) -> str:
+        """Classify a channel into micro, small, emerging, established, large, or unknown."""
+        if hidden or subscriber_count is None:
+            return "unknown"
+        try:
+            subs = float(subscriber_count)
+        except (TypeError, ValueError):
+            return "unknown"
+        if subs <= 0 or subs != subs:  # <= 0 or NaN
+            return "unknown"
+        if subs < self.micro_max:
+            return "micro"
+        if subs < self.small_max:
+            return "small"
+        if subs < self.emerging_max:
+            return "emerging"
+        if subs < self.established_max:
+            return "established"
+        return "large"
+
+    def is_small_creator(self, segment: str) -> bool:
+        return segment in {"micro", "small", "emerging"}
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "micro": f"<{self.micro_max:,}",
+            "small": f"{self.micro_max:,}-{self.small_max:,}",
+            "emerging": f"{self.small_max:,}-{self.emerging_max:,}",
+            "established": f"{self.emerging_max:,}-{self.established_max:,}",
+            "large": f">={self.established_max:,}",
+            "unknown": "hidden/missing/0",
+        }
+
+
+@dataclass(frozen=True)
+class OpportunityScoreWeights:
+    """Transparent, configurable V4 niche opportunity score weights (must sum to 1.0)."""
+
+    demand: float = 0.25
+    momentum: float = 0.20
+    small_creator_success: float = 0.25
+    breakout_frequency: float = 0.20
+    competitive_accessibility: float = 0.10
+
+    def as_map(self) -> dict[str, float]:
+        return {
+            "demand": self.demand,
+            "momentum": self.momentum,
+            "small_creator_success": self.small_creator_success,
+            "breakout_frequency": self.breakout_frequency,
+            "competitive_accessibility": self.competitive_accessibility,
+        }
+
+
+@dataclass(frozen=True)
+class NicheAnalysisConfig:
+    """Configuration for V4 categorization, semantic clustering, and niche opportunity scoring."""
+
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    min_cluster_size: int = 3
+    min_samples: int = 2
+    cluster_selection_epsilon: float = 0.0
+    centroid_match_threshold: float = 0.78
+    min_videos_for_ranking: int = 3
+    min_creators_for_ranking: int = 2
+    high_opportunity_threshold: float = 65.0
+    strong_small_creator_threshold: float = 60.0
+    scoring_version: str = NICHE_SCORING_VERSION
+    segments: CreatorSizeSegments = field(default_factory=CreatorSizeSegments)
+    weights: OpportunityScoreWeights = field(default_factory=OpportunityScoreWeights)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "embedding_model": self.embedding_model,
+            "min_cluster_size": self.min_cluster_size,
+            "min_samples": self.min_samples,
+            "cluster_selection_epsilon": self.cluster_selection_epsilon,
+            "centroid_match_threshold": self.centroid_match_threshold,
+            "min_videos_for_ranking": self.min_videos_for_ranking,
+            "min_creators_for_ranking": self.min_creators_for_ranking,
+            "high_opportunity_threshold": self.high_opportunity_threshold,
+            "strong_small_creator_threshold": self.strong_small_creator_threshold,
+            "scoring_version": self.scoring_version,
+            "segments": self.segments.to_dict(),
+            "weights": self.weights.as_map(),
+        }
+
+
+def load_niche_analysis_config() -> NicheAnalysisConfig:
+    return NicheAnalysisConfig(
+        embedding_model=os.getenv("YT_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL).strip()
+        or DEFAULT_EMBEDDING_MODEL,
+        min_cluster_size=_env_int("YT_NICHE_MIN_CLUSTER_SIZE", 3, low=2, high=100),
+        min_samples=_env_int("YT_NICHE_MIN_SAMPLES", 2, low=1, high=50),
+        cluster_selection_epsilon=_env_float("YT_NICHE_CLUSTER_EPSILON", 0.0, low=0.0, high=1.0),
+        centroid_match_threshold=_env_float("YT_NICHE_CENTROID_MATCH", 0.78, low=0.5, high=0.99),
+        min_videos_for_ranking=_env_int("YT_NICHE_MIN_RANK_VIDEOS", 3, low=2, high=100),
+        min_creators_for_ranking=_env_int("YT_NICHE_MIN_RANK_CREATORS", 2, low=1, high=50),
+        high_opportunity_threshold=_env_float("YT_NICHE_HIGH_OPP_SCORE", 65.0, low=0.0, high=100.0),
+        strong_small_creator_threshold=_env_float(
+            "YT_NICHE_STRONG_SMALL_CREATOR_SCORE", 60.0, low=0.0, high=100.0
+        ),
+    )

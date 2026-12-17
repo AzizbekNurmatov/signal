@@ -24,7 +24,8 @@ from typing import Any, Callable, TextIO
 
 from .config import load_compliance_config, load_scheduler_config
 from .db import connect
-from .demo import seed, seed_v3_trajectories
+from .demo import seed, seed_v3_trajectories, seed_v4_niches
+from .niche_pipeline import run_niche_analysis
 
 
 class DevStartupError(RuntimeError):
@@ -144,6 +145,8 @@ def ensure_demo_database(db_path: Path) -> bool:
             return False
         seed(conn)
         seed_v3_trajectories(conn)
+        seed_v4_niches(conn)
+        run_niche_analysis(conn, allow_derived_metrics=True, trigger_source="demo")
         return True
     finally:
         conn.close()
@@ -480,7 +483,7 @@ class DevProcessManager:
         lines = [
             "",
             "============================================================",
-            "  Signal V3.1 — Local Development Environment Ready",
+            "  Signal V4 — Local Development Environment Ready",
             "============================================================",
             f"  Mode       : {mode_label}",
             f"  Frontend   : {self.options.web_url}",

@@ -4,6 +4,8 @@ import { OverviewPage } from './pages/OverviewPage';
 import { TrendingPage } from './pages/TrendingPage';
 import { BreakoutPage } from './pages/BreakoutPage';
 import { NichesPage } from './pages/NichesPage';
+import { NicheRadarPage } from './pages/NicheRadarPage';
+import { NicheDetailPage } from './pages/NicheDetailPage';
 import { MonitorPage } from './pages/MonitorPage';
 import { ChannelsPage } from './pages/ChannelsPage';
 import { ChannelDetailPage } from './pages/ChannelDetailPage';
@@ -16,6 +18,8 @@ export function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<OverviewPage />} />
+          <Route path="/niche-radar" element={<NicheRadarPage />} />
+          <Route path="/niche-radar/:id" element={<NicheDetailPage />} />
           <Route path="/trending" element={<TrendingPage />} />
           <Route path="/trends" element={<TrendingPage />} />
           <Route path="/breakout" element={<BreakoutPage />} />

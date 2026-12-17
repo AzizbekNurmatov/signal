@@ -1,8 +1,8 @@
-# Signal — YouTube Historical Tracking & Trend Intelligence (V3.1)
+# Signal — YouTube Niche Discovery & Market Intelligence (V4)
 
-Signal is a local-first YouTube analytics and trend detection platform built on **Python, SQLite, FastAPI, and React**. V3 evolves Signal from static video discovery into a continuous historical tracking system capable of scheduled snapshot collection, observed velocity/acceleration analytics, deterministic trend classification, niche intelligence, and API quota/compliance management.
+Signal is a local-first YouTube analytics, historical trend tracking, and **niche discovery & market intelligence** platform built on **Python, SQLite, FastAPI, and React**. V4 builds incrementally on V1–V3 to help identify promising content niches, analyze what patterns correlate with success inside each niche, and highlight where smaller creators have realistic opportunities to compete.
 
-Everything runs locally with SQLite — no Redis, Celery, Airflow, PostgreSQL, or Docker required.
+Everything runs locally with SQLite — no vector databases, external embedding APIs, paid LLMs, Redis, Celery, or Docker required.
 
 ---
 
@@ -20,6 +20,9 @@ python -m venv .venv
 source .venv/bin/activate
 
 python -m pip install -e ".[dev,notebook]"
+# Optional: install local sentence-transformers for `all-MiniLM-L6-v2` semantic embeddings
+# (if omitted, Signal gracefully falls back to deterministic local TF-IDF hash embeddings)
+python -m pip install -e ".[semantic]"
 cd frontend && npm install && cd ..
 ```
 
@@ -68,6 +71,23 @@ yt schedule --once
 
 ---
 
+## What's New in V4
+
+- **Automatic Content Categorization (`yt_analytics/categorization.py`)**: Independently classifies videos into **broad category** (Science, Technology, History, Gaming, Finance, Education, DIY & Maker, etc.) and **content format** (explainer, documentary, storytelling, tutorial, commentary, compilation, review, interview, news, challenge) without modifying original YouTube metadata. Ambiguous videos remain explicitly `unclassified`.
+- **Local Semantic Embeddings & Caching (`yt_analytics/embeddings.py`)**: Uses `all-MiniLM-L6-v2` via `sentence-transformers` by default (with graceful deterministic local TF-IDF hash fallback when unavailable), L2-normalizes vectors, and caches them in SQLite (`video_embeddings`) keyed by `(video_id, model_name, model_version, content_hash)`.
+- **Semantic HDBSCAN Clustering & Stable Niche Identity (`yt_analytics/clustering.py`)**: Clusters videos strictly by semantic similarity (never by views or engagement), separates Shorts (`<=180s`) and long-form (`>180s`) by default, leaves noise/weak clusters explicitly `unclassified`, generates descriptive labels/keywords, supports manual renaming, and preserves stable niche IDs across runs via centroid cosine matching.
+- **Niche Analytics, Small Creator Opportunity & Content Patterns (`yt_analytics/niche_analytics.py`)**:
+  - Robust median-based niche metrics, creator concentration (HHI & top-creator share), and observed interval growth distinct from lifetime VPH.
+  - Configurable creator-size segments: Micro (`<1k`), Small (`1k–10k`), Emerging (`10k–100k`), Established (`100k–1M`), Large (`1M+`), and `unknown` (hidden/missing/zero subscribers).
+  - Rule-based title pattern analysis (questions, numbered lists, curiosity gaps, comparisons, explanatory, mystery, superlatives, narrative hooks, title length) and duration/format breakdowns with sample sizes and observed lift (treated strictly as correlations, not causes).
+- **Transparent Opportunity Scoring (0–100) & Evidence Confidence**:
+  - Configurable, versioned (`v4.0`) scoring weights: Demand `25%`, Observed Growth & Momentum `20%`, Small Creator Success `25%`, Breakout Frequency `20%`, Sampled Competitive Accessibility `10%`.
+  - Missing components are never zeroed; weights are redistributed proportionally, missing components are disclosed, and the score is marked `provisional`. Insufficiently supported niches remain `unranked`.
+  - Separate Evidence Confidence (0–100) reflects sample size, unique creators, metadata completeness, observation history, data freshness, and channel baseline coverage.
+- **Niche Radar API & Dashboard (`/niche-radar`, `/niche-radar/:id`)**: New primary **Niche Radar** navigation destination with Opportunity Landscape scatter visualization, sortable/filterable niche table, manual non-blocking analysis trigger, and dedicated Niche Detail view with score/confidence breakdowns, historical trend chart, creator-size distribution, title/duration/format patterns, successful videos & small creators, inline renaming, and related niches.
+
+---
+
 ## What's New in V3
 
 - **Scheduled Ingestion & Locking (`yt_analytics/scheduler.py`)**: Independently runnable `yt schedule` loop separating tracked-video refresh (default 6h) from new-video discovery (default 12h). Prioritizes watchlisted videos/channels, recently published uploads, and actively performing videos. Uses SQLite `collection_locks` to prevent overlapping runs across CLI, scheduler, and FastAPI.
@@ -83,6 +103,13 @@ yt schedule --once
 ## CLI Reference (`yt`)
 
 ```bash
+# V4 Niche Radar Commands
+yt niches analyze                       # Run categorization, embeddings, HDBSCAN clustering & scoring
+yt niches analyze --allow-derived-metrics --force-recompute
+yt niches list --content-type long_form # List ranked niches
+yt niches rename <niche_id> "My Label"  # Manually rename a discovered niche
+yt demo --v4                            # Seed isolated synthetic V4 multi-niche demo DB & analyze
+
 # V3 / V3.1 Commands
 yt dev                                  # Start backend, frontend, and scheduler together
 yt dev --demo                           # Isolated synthetic V3 demo (reuses existing demo DB)
@@ -114,7 +141,9 @@ yt prune
 - **Default Compliance Gates**: `YT_ALLOW_DERIVED_METRICS` and `YT_ALLOW_EXTENDED_RETENTION` default to `false`. Standard YouTube Data API data is pruned after at most **30 calendar days** (`YT_RETENTION_DAYS <= 30`). Do not enable derived metrics or extended retention on live YouTube data without reviewing and obtaining approval under Google's [Developer Policies](https://developers.google.com/youtube/terms/developer-policies) and [Derived Metrics Policy](https://developers.google.com/youtube/terms/derived-metrics-policy).
 - **Local Exploratory Metrics**: All calculated velocities, accelerations, breakout multiples, and trend labels are local estimates — not official YouTube Analytics.
 - **No Shorts Flag**: YouTube Data API v3 does not expose a guaranteed Shorts flag; `<=180s` is used as a duration proxy.
-- **Dataset Scope**: Niche and trend metrics reflect only videos tracked in your local SQLite database, not the entirety of YouTube.
+- **Dataset Scope**: Niche Radar and trend metrics reflect only videos tracked in your local SQLite database, not the entirety of YouTube. Low sampled video counts are never equated with low market competition.
+- **Correlations, Not Causation**: Rule-based title, duration, and format patterns report local metadata correlations with sample sizes — they do not infer thumbnail, editing, or visual characteristics.
+- **Embedding Fallback**: If optional `sentence-transformers` is not installed or the `all-MiniLM-L6-v2` model cannot be loaded locally, Signal automatically falls back to deterministic local hashed TF-IDF embeddings (`local-tfidf-hash-v1`) and surfaces the active backend in run metadata.
 - **Testing & Linting**:
   ```bash
   ruff check .
