@@ -21,13 +21,19 @@ from .config import (
     load_niche_analysis_config,
     load_scheduler_config,
 )
-from .db import connect, prune
+from .db import DatabaseIsolationError, connect, prune
 from .demo import seed, seed_v3_trajectories
 from .dev import DevStartupError, run_dev
+from .health import get_collection_health
 from .ingest import discover, refresh
 from .niche_pipeline import run_niche_analysis
 from .quota import get_quota_report
-from .scheduler import CollectionScheduler, get_scheduler_status, run_collection
+from .scheduler import (
+    CollectionScheduler,
+    SchedulerInstanceError,
+    get_scheduler_status,
+    run_collection,
+)
 from .trends import compute_niche_trends
 
 
@@ -162,6 +168,17 @@ def parser():
 
     sub.add_parser("quota", help="Inspect estimated daily API quota usage and collection history")
 
+    st = sub.add_parser(
+        "status",
+        help="Inspect collection health, operating mode, data freshness, readiness, and quota",
+    )
+    st.add_argument("--json", action="store_true", dest="as_json", help="Print full JSON status")
+    st.add_argument(
+        "--verify-api",
+        action="store_true",
+        help="Perform a 1-unit videoCategories.list check to validate YOUTUBE_API_KEY live",
+    )
+
     cl = sub.add_parser("cleanup", help="Enforce data retention policy and expire old API data")
     cl.add_argument(
         "--days",
@@ -239,6 +256,10 @@ def main():
     if args.command == "demo" and "demo" not in Path(db_path).stem.lower():
         p.error(
             "Demo requires a database filename containing 'demo' to keep synthetic data separate."
+        )
+    if args.command in ("discover", "refresh", "collect", "schedule") and "demo" in Path(db_path).stem.lower():
+        p.error(
+            f"Refusing to run live collection command '{args.command}' against a demo database ({db_path})."
         )
     if args.command in ("discover", "collect") and getattr(args, "category", None):
         if not args.category.isdigit():
@@ -333,6 +354,56 @@ def main():
                     indent=2,
                 )
             )
+        elif args.command == "status":
+            health = get_collection_health(conn, db_path=db_path)
+            api_verify = None
+            if args.verify_api:
+                try:
+                    verify_client = YouTubeClient(os.getenv("YOUTUBE_API_KEY"))
+                    ok, msg = verify_client.validate_credentials()
+                    api_verify = {"ok": ok, "message": msg or "API key verified (1 unit used)."}
+                except APIError as exc:
+                    api_verify = {"ok": False, "message": str(exc)}
+                health["api_verification"] = api_verify
+            if args.as_json:
+                print(json.dumps(health, indent=2))
+            else:
+                q = health["quota"]
+                r = health["readiness"]
+                lf = health["language_filter"]
+                c = health["counts"]
+                print(f"Signal V4.1 Status ({db_path})")
+                print(f"  Mode              : {health['operating_mode'].upper()} ({health['data_source']})")
+                print(f"  Overall Health    : {health['overall_status'].upper()}")
+                print(f"  Scheduler         : {health['scheduler_status']}")
+                print(f"  API Key           : {'Configured' if health['api_key_configured'] else 'Missing / Invalid'}")
+                if api_verify is not None:
+                    print(f"  API Live Check    : {'OK' if api_verify['ok'] else 'FAILED'} — {api_verify['message']}")
+                print(f"  Last Success      : {health['last_successful_collection_at'] or 'None'}")
+                print(f"  Next Scheduled    : {health['next_scheduled_collection_at'] or 'Unscheduled'}")
+                hrs = health["hours_since_last_refresh"]
+                print(f"  Data Age          : {f'{hrs:.1f}h' if hrs is not None else 'No observations'}")
+                print(
+                    f"  Inventory         : {c['tracked_videos']} videos | "
+                    f"{c['tracked_channels']} channels | {c['video_snapshots']} video snapshots"
+                )
+                print(
+                    f"  Est. Daily Quota  : {q['general_units_used']}/{q['general_budget_units']} general units | "
+                    f"{q['search_calls_used']}/{q['search_daily_budget']} search calls "
+                    f"(est. {q['estimated_youtube_total_units']} total YT units; resets {q['next_reset_utc']})"
+                )
+                print(
+                    f"  English Filter    : accepted={lf['total_accepted']} "
+                    f"rejected={lf['total_rejected']} unverified={lf['total_unverified']}"
+                )
+                print(
+                    f"  Data Readiness    : {r['stage_label']} — {r['stage_description']} "
+                    f"(coverage={r['coverage_days']}d, multi-snap videos={r['videos_with_multiple_observations']})"
+                )
+                if health["latest_errors"]:
+                    print("  Latest Warnings/Errors:")
+                    for err in health["latest_errors"][:5]:
+                        print(f"    - {err}")
         elif args.command == "quota":
             report = get_quota_report(conn)
             sched = get_scheduler_status(conn)
@@ -420,6 +491,7 @@ def main():
                     p.exit(1, f"Niche not found: {args.niche_id}\n")
                 print(json.dumps(updated, indent=2))
         elif args.command == "discover":
+            sched_cfg = load_scheduler_config()
             count, total, warnings = discover(
                 client,
                 conn,
@@ -430,6 +502,8 @@ def main():
                 order=args.order,
                 days=args.days,
                 baseline_size=args.baseline_size,
+                english_only=sched_cfg.english_only,
+                allow_unverified_screening=sched_cfg.allow_unverified_screening,
             )
             print(
                 f"{count} unique discovery IDs; {total} available videos saved including baselines."
@@ -517,7 +591,15 @@ def main():
 
         if client:
             print("API request attempts this run:", dict(client.calls))
-    except (APIError, DevStartupError, sqlite3.Error, OSError, ValueError) as exc:
+    except (
+        APIError,
+        DatabaseIsolationError,
+        DevStartupError,
+        SchedulerInstanceError,
+        sqlite3.Error,
+        OSError,
+        ValueError,
+    ) as exc:
         p.exit(1, f"Error: {exc}\n")
     finally:
         if conn:

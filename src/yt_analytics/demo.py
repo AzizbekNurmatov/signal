@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from .db import save
+from .db import assert_db_mode, save
 
 
 def seed(conn):
+    assert_db_mode(conn, "demo")
     now = datetime.now(timezone.utc)
     channels, videos, baselines = [], [], {}
     for c in range(3):
@@ -77,6 +78,7 @@ def seed_v3_trajectories(conn, *, now: datetime | None = None) -> int:
     - declining (dropping velocity across comparable intervals)
     - insufficient_data (single snapshot)
     """
+    assert_db_mode(conn, "demo")
     ref = now or datetime.now(timezone.utc)
     channels = [
         {
@@ -241,6 +243,7 @@ def seed_v4_niches(conn, *, now: datetime | None = None) -> int:
     both long-form and short-form content, multi-snapshot history, and isolated
     outliers that should remain unclassified.
     """
+    assert_db_mode(conn, "demo")
     ref = now or datetime.now(timezone.utc)
     t24 = (ref - timedelta(hours=24)).isoformat()
     t12 = (ref - timedelta(hours=12)).isoformat()

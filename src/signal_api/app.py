@@ -13,7 +13,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from yt_analytics.db import connect
+from yt_analytics.db import connect, get_db_mode
+from yt_analytics.discovery_config import load_discovery_config
+from yt_analytics.health import get_collection_health
 
 from .config import resolve_db_path
 from .niche_radar_service import (
@@ -61,6 +63,10 @@ class NicheAnalyzePayload(BaseModel):
     force_recompute: bool = False
 
 
+class CollectionRunPayload(BaseModel):
+    mode: str = "refresh"
+
+
 def create_app(
     db_path: str | Path | None = None,
     client_factory=None,
@@ -82,8 +88,8 @@ def create_app(
 
     app = FastAPI(
         title="Signal YouTube Research API",
-        version="4.0.0",
-        description="Local FastAPI backend serving Signal V4 historical analytics, trends, and Niche Radar.",
+        version="4.1.0",
+        description="Local FastAPI backend serving Signal V4.1 live data collection, historical analytics, trends, and Niche Radar.",
         lifespan=lifespan,
     )
 
@@ -116,7 +122,8 @@ def create_app(
             snapshots = int(conn.execute("SELECT COUNT(*) FROM video_snapshots").fetchone()[0])
             return {
                 "status": "ok",
-                "version": "4.0.0",
+                "version": "4.1.0",
+                "operating_mode": get_db_mode(conn, db_path=resolved_db),
                 "database": resolved_db.name,
                 "videos": videos,
                 "channels": channels,
@@ -480,6 +487,25 @@ def create_app(
             return refresh_manager.get_collection_monitoring(conn)
         finally:
             conn.close()
+
+    @app.get("/api/collection/health")
+    def collection_health() -> dict[str, Any]:
+        conn = _open_read()
+        try:
+            return get_collection_health(conn, db_path=resolved_db)
+        finally:
+            conn.close()
+
+    @app.post("/api/collection/run")
+    def trigger_collection_run(
+        payload: CollectionRunPayload | None = None,
+    ) -> dict[str, Any]:
+        mode = payload.mode if payload else "refresh"
+        return refresh_manager.trigger_collection(mode=mode, synchronous=False)
+
+    @app.get("/api/discovery/config")
+    def discovery_config() -> dict[str, Any]:
+        return load_discovery_config().to_dict()
 
     @app.post("/api/collection/cleanup")
     def trigger_cleanup() -> dict[str, Any]:

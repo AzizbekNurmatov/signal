@@ -1,6 +1,6 @@
-# Signal — YouTube Niche Discovery & Market Intelligence (V4)
+# Signal — YouTube Data Collection, Trend Tracking & Market Intelligence (V4.1)
 
-Signal is a local-first YouTube analytics, historical trend tracking, and **niche discovery & market intelligence** platform built on **Python, SQLite, FastAPI, and React**. V4 builds incrementally on V1–V3 to help identify promising content niches, analyze what patterns correlate with success inside each niche, and highlight where smaller creators have realistic opportunities to compete.
+Signal is a local-first YouTube data collection, historical snapshot tracking, and research platform built on **Python, SQLite, FastAPI, and React**. **V4.1** transitions Signal into a reliable live YouTube Data API v3 collection environment with curated English-language content discovery, strict live/demo database isolation, quota-aware scheduling, operational health monitoring, and live data readiness indicators.
 
 Everything runs locally with SQLite — no vector databases, external embedding APIs, paid LLMs, Redis, Celery, or Docker required.
 
@@ -26,24 +26,31 @@ python -m pip install -e ".[semantic]"
 cd frontend && npm install && cd ..
 ```
 
-### 2. Start Signal (Recommended: Unified `yt dev`)
+### 2. Start Signal (Live Mode Default via `yt dev`)
 
-**Option A — Isolated Synthetic V3 Demo (no API key required):**
+**Option A — Live YouTube Data API v3 (Default):**
+
+1. Copy `.env.example` to `.env` and set `YOUTUBE_API_KEY=your_key_here`.
+2. Start backend, frontend, and automated live collection scheduler together:
+
+```bash
+yt dev
+```
+
+3. Inspect live collection health, freshness, quota estimates, and data readiness at any time:
+
+```bash
+yt status
+yt status --verify-api   # optional 1-unit live credential check
+```
+
+**Option B — Isolated Synthetic Demo Mode (no API key required):**
 
 ```bash
 yt dev --demo
 ```
 
-This creates (or reuses without overwriting) an isolated synthetic V3 database (`data/demo.sqlite`), starts the FastAPI backend and React frontend in one terminal with `[API]` / `[WEB]` log prefixes, enables synthetic derived analytics only for demo mode, and opens **http://localhost:5173** once ready. Press `Ctrl+C` to stop all processes cleanly.
-
-**Option B — Live YouTube Data API v3:**
-
-1. Copy `.env.example` to `.env` and set `YOUTUBE_API_KEY=your_key_here`.
-2. Start backend, frontend, and ingestion scheduler together:
-
-```bash
-yt dev
-```
+This creates (or reuses without overwriting) an isolated synthetic database (`data/demo.sqlite`), disables live collection, enables synthetic derived analytics only for demo mode, and opens **http://localhost:5173** once ready. Live and demo databases are strictly isolated at both the filename and SQLite metadata levels — synthetic and real data can never enter the same database, and live collection never silently falls back to demo data.
 
 Useful `yt dev` flags:
 - `yt dev --no-scheduler` — Start only the FastAPI backend and React frontend.
@@ -51,23 +58,38 @@ Useful `yt dev` flags:
 - `yt dev --demo` — Start in isolated synthetic demo mode (scheduler disabled).
 - `yt --db path/to/custom.sqlite dev` — Target a specific SQLite database across all processes.
 
-### 3. Independent Process Startup (Optional / Preserved)
+### 3. Continuous Collection & Optional Windows Task Scheduler
 
-You can still run each component separately in its own terminal if preferred:
+You can run the standalone scheduler in its own terminal (only one active scheduler instance is allowed per live database):
 
 ```bash
-# Terminal 1: FastAPI backend
-signal-api
-# Or on the isolated synthetic demo database:
-signal-api --db data/demo.sqlite --allow-derived-metrics
-
-# Terminal 2: React frontend
-cd frontend && npm run dev
-
-# Terminal 3: Standalone ingestion scheduler (or one-shot for cron / Task Scheduler)
-yt schedule
-yt schedule --once
+yt schedule              # Continuous loop (refresh 6h, discover 12h, cleanup 24h)
+yt schedule --once       # Execute due jobs once and exit
+yt collect --mode both   # Manual locked refresh + discovery run
+yt status                # Inspect health, readiness, quota, and language filter stats
 ```
+
+For persistent background collection on Windows without keeping a terminal open:
+
+```powershell
+.\scripts\setup_windows_task.ps1            # Register hourly `yt schedule --once` task
+.\scripts\setup_windows_task.ps1 -Uninstall # Remove scheduled task
+```
+
+### 4. Editing Discovery Groups & Keywords
+
+Discovery entry points are configured in [`discovery_config.json`](discovery_config.json) (override path via `YT_DISCOVERY_CONFIG_PATH`). Nine curated groups are enabled by default (Science & space, Technology & AI, History & geography, Mystery, Educational entertainment, Gaming, Business & finance, Psychology & human behavior, General storytelling). Each group supports editable `keywords`, `enabled`, `category_ids`, `frequency_hours`, `max_results`, `max_pages`, `published_within_days`, `priority`, and `methods` (`recent_search`, `relevance_search`, `popular_chart`). Keywords and methods rotate automatically across cycles while reserving sufficient quota for refreshing already-tracked videos first.
+
+---
+
+## What's New in V4.1
+
+- **Live Mode Default & Strict Isolation (`yt_analytics/db.py`, `yt_analytics/dev.py`)**: Live YouTube collection is the default mode; `db_metadata` + filename guards prevent mixing synthetic demo data and real YouTube data. Startup validates database connectivity and `YOUTUBE_API_KEY` format without ever falling back to demo data.
+- **Curated Discovery Config & Keyword Rotation (`yt_analytics/discovery_config.py`, `discovery_config.json`)**: Nine editable discovery groups with priority ordering, recency + popularity methods, persisted rotation state (`discovery_rotation_state`), and structured provenance (`group_id`, `query`, `category_id`, `method`, `region_code`).
+- **English-Only Discovery Policy (`yt_analytics/language_filter.py`)**: Uses `relevanceLanguage=en` on search requests, inspects `defaultAudioLanguage` (preferred) and `defaultLanguage`, accepts English variants (`en`, `en-US`, `en-GB`, etc.), rejects non-English videos, keeps missing/conflicting metadata out of the default English-only dataset as `unverified`, and records acceptance/rejection/unverified counts per run.
+- **Quota-Aware Scheduling & Resilience (`yt_analytics/quota.py`, `yt_analytics/scheduler.py`, `yt_analytics/api.py`)**: Reserves general quota for tracked-video refresh before new discovery, classifies auth/quota/rate-limit/network errors with exponential backoff for retryable errors, pauses collection until midnight PT reset on quota exhaustion, recovers interrupted runs, and enforces a single active scheduler instance per live database.
+- **Conservative Policy Compliance**: Derived metrics, V4 semantic embeddings, clustering, niche scoring, and cross-channel aggregation remain disabled by default on live data (`YT_ALLOW_DERIVED_METRICS=false`) until explicit YouTube API approval is documented, while remaining available in isolated demo mode.
+- **Collection Health Panel, Data Readiness & `yt status` (`yt_analytics/health.py`, `CollectionHealthPanel.tsx`)**: Clear operational statuses (`Healthy`, `Collecting`, `Stale`, `Paused`, `Quota Exhausted`, `Failed`, `Not Started`), distinct historical readiness milestones (Day 1, Days 2–3, Days 4–7, Days 7–14), strict analytical window availability (a 7-day window is never marked available without genuine multi-day coverage), and manual Refresh/Discover triggers.
 
 ---
 
@@ -103,6 +125,11 @@ yt schedule --once
 ## CLI Reference (`yt`)
 
 ```bash
+# V4.1 Live Operations
+yt status                               # Inspect collection health, readiness, quota, and errors
+yt status --json                        # Machine-readable health summary
+yt status --verify-api                  # Live 1-unit credential check against YouTube API
+
 # V4 Niche Radar Commands
 yt niches analyze                       # Run categorization, embeddings, HDBSCAN clustering & scoring
 yt niches analyze --allow-derived-metrics --force-recompute

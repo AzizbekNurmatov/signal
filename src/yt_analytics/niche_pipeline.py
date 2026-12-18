@@ -167,6 +167,20 @@ def run_niche_analysis(
         if allow_derived_metrics is not None
         else load_compliance_config().allow_derived_metrics
     )
+    if not derived_allowed:
+        return {
+            "status": "disabled_by_compliance",
+            "videos_analyzed": 0,
+            "niches_discovered": 0,
+            "unclassified_videos": 0,
+            "message": (
+                "V4 semantic embeddings, clustering, cross-channel aggregation, and niche scoring "
+                "are disabled by default for live YouTube data under conservative API policy compliance "
+                "(YT_ALLOW_DERIVED_METRICS=false). Use isolated demo mode (`yt dev --demo` / `yt demo --v4`) "
+                "for synthetic experimentation, or enable only after documenting explicit YouTube approval."
+            ),
+            "warnings": [],
+        }
     owner = f"{trigger_source}:{int(time.time())}"
     if not acquire_lock(conn, NICHE_ANALYSIS_LOCK, owner, ttl_seconds=1800):
         return {

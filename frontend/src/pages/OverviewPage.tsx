@@ -24,6 +24,7 @@ import {
   MetricStrip,
   PageHeader,
 } from '../components/Badges';
+import { CollectionHealthPanel } from '../components/CollectionHealthPanel';
 import { useAppContext } from '../components/Layout';
 
 export function OverviewPage() {
@@ -52,10 +53,15 @@ export function OverviewPage() {
   if (error) return <ErrorBanner message={error} onRetry={load} />;
   if (!data || data.kpis.total_videos === 0) {
     return (
-      <EmptyState
-        title="No videos collected yet"
-        description={'Run `yt discover --query "space exploration"` or `yt demo` in the CLI to populate the local SQLite database.'}
-      />
+      <div className="space-y-6">
+        {data?.collection_health && (
+          <CollectionHealthPanel health={data.collection_health} compact />
+        )}
+        <EmptyState
+          title="No videos collected yet"
+          description={'Run `yt collect --mode discover` or `yt schedule` for live YouTube collection, or `yt dev --demo` for isolated synthetic demo data.'}
+        />
+      </div>
     );
   }
 
@@ -80,6 +86,10 @@ export function OverviewPage() {
       />
 
       <ComplianceBanner compliance={data.compliance} />
+
+      {data.collection_health && (
+        <CollectionHealthPanel health={data.collection_health} compact />
+      )}
 
       {/* Unified Glass Metric Strip */}
       <MetricStrip

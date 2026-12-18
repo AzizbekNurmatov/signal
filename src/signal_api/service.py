@@ -24,8 +24,9 @@ from yt_analytics.config import (
     load_scheduler_config,
     load_trend_thresholds,
 )
-from yt_analytics.db import connect, utcnow
-from yt_analytics.quota import get_quota_report
+from yt_analytics.db import connect, get_db_mode, utcnow
+from yt_analytics.health import get_collection_health
+from yt_analytics.quota import get_quota_pause_state, get_quota_report
 from yt_analytics.scheduler import get_scheduler_status, run_collection
 from yt_analytics.trends import compute_niche_trends
 
@@ -855,6 +856,7 @@ def get_overview(
     validation = validate(df)
     snap_counts, wl_videos, sources_map = _aux_maps(conn)
     compliance = _compliance_payload(allow_derived_metrics)
+    collection_health = get_collection_health(conn, db_path=db_path)
 
     total_channels = int(conn.execute("SELECT COUNT(*) FROM channels").fetchone()[0])
     total_snapshots = int(conn.execute("SELECT COUNT(*) FROM video_snapshots").fetchone()[0])
@@ -889,6 +891,9 @@ def get_overview(
             "trend_counts": {},
             "validation": validation,
             "compliance": compliance,
+            "operating_mode": collection_health["operating_mode"],
+            "collection_health": collection_health,
+            "readiness": collection_health["readiness"],
         }
 
     discovered_df = df[df["discovered"] == 1]
@@ -984,6 +989,9 @@ def get_overview(
         "trend_counts": validation.get("trend_counts", {}),
         "validation": validation,
         "compliance": compliance,
+        "operating_mode": collection_health["operating_mode"],
+        "collection_health": collection_health,
+        "readiness": collection_health["readiness"],
     }
 
 
@@ -1206,45 +1214,76 @@ class RefreshManager:
         return YouTubeClient(get_api_key())
 
     def get_status(self, conn: sqlite3.Connection) -> dict[str, Any]:
-        status = get_scheduler_status(conn)
+        status = get_scheduler_status(conn, db_path=self.db_path)
         runs = status["recent_runs"][:10]
         latest = runs[0] if runs else None
         return {
             "is_running": self._running or status["active_lock"] is not None,
             "api_key_configured": bool(get_api_key()) or self._client_factory is not None,
+            "operating_mode": status["health"]["operating_mode"],
+            "overall_status": status["health"]["overall_status"],
             "latest_run": latest,
             "history": runs,
         }
 
     def get_collection_monitoring(self, conn: sqlite3.Connection) -> dict[str, Any]:
-        status = get_scheduler_status(conn)
+        status = get_scheduler_status(conn, db_path=self.db_path)
         quota = get_quota_report(conn)
         return {
             **status,
             "is_running": self._running or status["active_lock"] is not None,
             "api_key_configured": bool(get_api_key()) or self._client_factory is not None,
+            "operating_mode": status["health"]["operating_mode"],
             "quota": quota["today"],
             "compliance": quota["compliance"],
         }
 
-    def trigger_refresh(self, *, synchronous: bool = False) -> dict[str, Any]:
+    def trigger_collection(
+        self, *, mode: str = "refresh", synchronous: bool = False
+    ) -> dict[str, Any]:
+        if mode not in ("refresh", "discover", "both"):
+            return {"accepted": False, "message": f"Unsupported collection mode: {mode}"}
+
+        check_conn = connect(self.db_path, prune_expired=False)
+        try:
+            db_mode = get_db_mode(check_conn, db_path=self.db_path)
+            if db_mode == "demo":
+                return {
+                    "accepted": False,
+                    "message": "Manual live collection is disabled in isolated demo mode.",
+                }
+            pause = get_quota_pause_state(check_conn, scope="all")
+            if pause["paused"]:
+                return {
+                    "accepted": False,
+                    "quota_exhausted": True,
+                    "message": f"Collection paused until {pause['paused_until_utc']}: {pause['reason']}",
+                }
+        finally:
+            check_conn.close()
+
         with self._lock:
             if self._running:
-                return {"accepted": False, "message": "A refresh is already in progress."}
+                return {"accepted": False, "message": "A collection run is already in progress."}
             self._running = True
 
         result_holder: dict[str, Any] = {}
+        modes = ["refresh", "discover"] if mode == "both" else [mode]
 
         def _worker() -> None:
             try:
-                res = run_collection(
-                    self.db_path,
-                    mode="refresh",
-                    trigger_source="manual",
-                    client_factory=self._client_factory,
-                    api_key=get_api_key(),
-                )
-                result_holder.update(res)
+                last_res: dict[str, Any] = {}
+                for m in modes:
+                    last_res = run_collection(
+                        self.db_path,
+                        mode=m,
+                        trigger_source="manual",
+                        client_factory=self._client_factory,
+                        api_key=get_api_key(),
+                    )
+                    if last_res.get("status") in ("failed", "paused", "skipped"):
+                        break
+                result_holder.update(last_res)
             finally:
                 with self._lock:
                     self._running = False
@@ -1260,12 +1299,15 @@ class RefreshManager:
                 "accepted": not result_holder.get("locked", False),
                 "run_id": result_holder.get("run_id"),
                 "status": status["latest_run"],
-                "message": result_holder.get("message", "Refresh completed."),
+                "message": result_holder.get("message", f"{mode.title()} completed."),
             }
 
         thread = threading.Thread(target=_worker, daemon=True)
         thread.start()
-        return {"accepted": True, "message": "Refresh started."}
+        return {"accepted": True, "message": f"{mode.title()} collection started."}
+
+    def trigger_refresh(self, *, synchronous: bool = False) -> dict[str, Any]:
+        return self.trigger_collection(mode="refresh", synchronous=synchronous)
 
     def trigger_cleanup(self) -> dict[str, Any]:
         return run_collection(

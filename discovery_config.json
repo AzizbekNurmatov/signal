@@ -1,0 +1,168 @@
+{
+  "region": "US",
+  "english_only": true,
+  "allow_unverified_screening": false,
+  "max_groups_per_cycle": 3,
+  "include_popular_chart": true,
+  "baseline_size": 10,
+  "groups": [
+    {
+      "id": "science_space",
+      "name": "Science & space",
+      "enabled": true,
+      "priority": 1,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 14,
+      "category_ids": ["28"],
+      "methods": ["recent_search", "relevance_search", "popular_chart"],
+      "keywords": [
+        "astronomy",
+        "physics",
+        "space exploration",
+        "scientific discoveries"
+      ]
+    },
+    {
+      "id": "technology_ai",
+      "name": "Technology & AI",
+      "enabled": true,
+      "priority": 1,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 10,
+      "category_ids": ["28"],
+      "methods": ["recent_search", "relevance_search", "popular_chart"],
+      "keywords": [
+        "artificial intelligence",
+        "emerging technology",
+        "robotics",
+        "software"
+      ]
+    },
+    {
+      "id": "history_geography",
+      "name": "History & geography",
+      "enabled": true,
+      "priority": 2,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 21,
+      "category_ids": ["27"],
+      "methods": ["recent_search", "relevance_search"],
+      "keywords": [
+        "historical events",
+        "civilizations",
+        "geography",
+        "geopolitics"
+      ]
+    },
+    {
+      "id": "mystery",
+      "name": "Mystery",
+      "enabled": true,
+      "priority": 3,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 21,
+      "category_ids": ["24"],
+      "methods": ["recent_search", "relevance_search"],
+      "keywords": [
+        "unexplained phenomena",
+        "interesting discoveries",
+        "strange stories"
+      ]
+    },
+    {
+      "id": "educational_entertainment",
+      "name": "Educational entertainment",
+      "enabled": true,
+      "priority": 2,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 14,
+      "category_ids": ["27"],
+      "methods": ["recent_search", "relevance_search", "popular_chart"],
+      "keywords": [
+        "interesting facts",
+        "explainers",
+        "educational storytelling"
+      ]
+    },
+    {
+      "id": "gaming",
+      "name": "Gaming",
+      "enabled": true,
+      "priority": 3,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 10,
+      "category_ids": ["20"],
+      "methods": ["recent_search", "relevance_search", "popular_chart"],
+      "keywords": [
+        "gaming stories",
+        "challenges",
+        "commentary",
+        "gaming trends"
+      ]
+    },
+    {
+      "id": "business_finance",
+      "name": "Business & finance",
+      "enabled": true,
+      "priority": 2,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 14,
+      "category_ids": ["27", "25"],
+      "methods": ["recent_search", "relevance_search"],
+      "keywords": [
+        "business stories",
+        "entrepreneurship",
+        "economics",
+        "technology companies"
+      ]
+    },
+    {
+      "id": "psychology_behavior",
+      "name": "Psychology & human behavior",
+      "enabled": true,
+      "priority": 3,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 21,
+      "category_ids": ["27"],
+      "methods": ["recent_search", "relevance_search"],
+      "keywords": [
+        "behavioral science",
+        "human nature",
+        "social phenomena"
+      ]
+    },
+    {
+      "id": "general_storytelling",
+      "name": "General storytelling",
+      "enabled": true,
+      "priority": 3,
+      "frequency_hours": 12,
+      "max_results": 25,
+      "max_pages": 1,
+      "published_within_days": 21,
+      "category_ids": ["24", "27"],
+      "methods": ["recent_search", "relevance_search"],
+      "keywords": [
+        "documentaries",
+        "unusual stories",
+        "real-world events"
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Compass,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -14,9 +15,9 @@ import {
   ComplianceBanner,
   ErrorBanner,
   LoadingState,
-  MetricStrip,
   PageHeader,
 } from '../components/Badges';
+import { CollectionHealthPanel } from '../components/CollectionHealthPanel';
 import { useAppContext } from '../components/Layout';
 
 function StatusPill({ status }: { status: string | null }) {
@@ -64,17 +65,21 @@ export function MonitorPage() {
     load();
   }, [load, refreshVersion]);
 
-  const handleManualRefresh = async () => {
-    setBusyAction('refresh');
+  const handleManualCollection = async (mode: 'refresh' | 'discover') => {
+    setBusyAction(mode);
     setNotice(null);
     setError(null);
     try {
-      const res = await api.triggerRefresh();
-      setNotice(res.message || 'Refresh triggered.');
+      const res = await api.triggerCollection(mode);
+      if (res.accepted) {
+        setNotice(res.message || `${mode} triggered.`);
+      } else {
+        setError(res.message || `Could not start ${mode}.`);
+      }
       bumpRefresh();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to start refresh.');
+      setError(err instanceof Error ? err.message : `Failed to start ${mode}.`);
     } finally {
       setBusyAction(null);
     }
@@ -100,15 +105,17 @@ export function MonitorPage() {
   if (error && !data) return <ErrorBanner message={error} onRetry={load} />;
   if (!data) return null;
 
-  const { quota, counts, freshness, compliance, jobs, recent_runs: runs } = data;
+  const { quota, freshness, compliance, jobs, recent_runs: runs, health } = data;
   const generalPct = Math.min(100, quota.general_utilization_pct);
   const searchPct = Math.min(100, quota.search_utilization_pct);
+  const isDemo = data.operating_mode === 'demo';
+  const quotaBlocked = Boolean(quota.paused);
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Collection Monitor"
-        description="Automated scheduler state, historical snapshot inventory, YouTube API quota budgets, and retention compliance."
+        description="Live collection health, historical data readiness, YouTube Data API v3 quota estimates, and retention compliance."
         actions={
           <>
             <button
@@ -122,8 +129,17 @@ export function MonitorPage() {
             </button>
             <button
               type="button"
-              onClick={handleManualRefresh}
-              disabled={busyAction !== null || data.is_running}
+              onClick={() => handleManualCollection('discover')}
+              disabled={busyAction !== null || data.is_running || isDemo || quotaBlocked || !data.api_key_configured}
+              className="surface-control inline-flex h-8 items-center gap-1.5 rounded-[7px] px-3 text-[12.5px] font-medium text-[#0F172A] transition hover:border-slate-900/[0.18] hover:bg-white disabled:opacity-50"
+            >
+              <Compass className="h-3.5 w-3.5 text-[#4F46E5]" />
+              {busyAction === 'discover' ? 'Discovering...' : 'Run Discovery'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleManualCollection('refresh')}
+              disabled={busyAction !== null || data.is_running || isDemo || quotaBlocked || !data.api_key_configured}
               className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-[#0F172A] px-3 text-[12.5px] font-medium text-white shadow-xs transition hover:bg-[#1E293B] disabled:opacity-50"
             >
               <RefreshCw
@@ -144,6 +160,15 @@ export function MonitorPage() {
         </div>
       )}
 
+      {health && (
+        <CollectionHealthPanel
+          health={health}
+          isRunning={data.is_running}
+          busyAction={busyAction}
+          onTriggerCollection={handleManualCollection}
+        />
+      )}
+
       {freshness.is_stale && (
         <div className="flex items-center gap-2 rounded-[9px] border border-[#D97706]/25 bg-[#FFFBEB]/90 px-4 py-2.5 text-[12.5px] text-[#92400E]">
           <AlertTriangle className="h-4 w-4 shrink-0 text-[#D97706]" />
@@ -157,39 +182,6 @@ export function MonitorPage() {
           </span>
         </div>
       )}
-
-      <MetricStrip
-        items={[
-          {
-            label: 'Last Successful Run',
-            value: data.last_successful_collection_at
-              ? formatDateTime(data.last_successful_collection_at)
-              : 'None',
-            sub: data.last_successful_run_type
-              ? `Mode: ${data.last_successful_run_type}`
-              : 'Run yt collect or Refresh Now',
-          },
-          {
-            label: 'Next Scheduled',
-            value: data.next_scheduled_collection_at
-              ? formatDateTime(data.next_scheduled_collection_at)
-              : 'Unscheduled',
-            sub: `Refresh ${data.scheduler_config.refresh_interval_hours}h · Discover ${data.scheduler_config.discover_interval_hours}h`,
-          },
-          {
-            label: 'Tracked Inventory',
-            value: counts.tracked_videos.toLocaleString(),
-            sub: `${counts.video_snapshots.toLocaleString()} video snaps · ${counts.tracked_channels} ch`,
-            emphasis: 'accent',
-          },
-          {
-            label: 'Daily Quota Used',
-            value: `${quota.general_units_used.toLocaleString()}`,
-            sub: `of ${quota.general_budget_units.toLocaleString()} units · ${quota.search_calls_used}/${quota.search_daily_budget} search`,
-            emphasis: generalPct < 80 ? 'positive' : 'default',
-          },
-        ]}
-      />
 
       {/* Quota Budgets & Compliance Split */}
       <div className="surface-glass grid divide-y divide-slate-900/[0.06] overflow-hidden rounded-[12px] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
@@ -372,9 +364,10 @@ export function MonitorPage() {
                     <th className="px-3 py-2.5">Status</th>
                     <th className="px-3 py-2.5">Started</th>
                     <th className="px-3 py-2.5 text-right">Duration</th>
-                    <th className="px-3 py-2.5 text-right">Videos / Snaps</th>
-                    <th className="px-3 py-2.5 text-right">Quota</th>
-                    <th className="py-2.5 pl-3 pr-4">Message</th>
+                    <th className="px-3 py-2.5 text-right">Processed / Snaps</th>
+                    <th className="px-3 py-2.5 text-right">EN Filter</th>
+                    <th className="px-3 py-2.5 text-right">Est. Quota</th>
+                    <th className="py-2.5 pl-3 pr-4">Message &amp; Errors</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-900/[0.05]">
@@ -394,14 +387,24 @@ export function MonitorPage() {
                         {r.duration_seconds !== null ? `${r.duration_seconds.toFixed(1)}s` : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono text-[#334155] tabular-nums">
-                        {r.videos_updated ?? '—'} / {r.snapshots_added ?? '—'}
+                        {r.records_processed ?? r.videos_updated ?? '—'} / {r.snapshots_added ?? '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono text-[#475569] tabular-nums">
+                        {r.run_type === 'discover'
+                          ? `+${r.language_accepted_count ?? 0} / -${r.language_rejected_count ?? 0}`
+                          : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono text-[#475569] tabular-nums">
                         {r.estimated_quota_units ?? 0}u
                         {r.search_calls_used ? ` · ${r.search_calls_used}s` : ''}
                       </td>
-                      <td className="max-w-[320px] truncate py-2.5 pl-3 pr-4 text-[#475569]">
-                        {r.message || '—'}
+                      <td className="max-w-[340px] py-2.5 pl-3 pr-4 text-[#475569]">
+                        <div className="truncate">{r.message || '—'}</div>
+                        {r.errors && r.errors.length > 0 && (
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-[#B91C1C]">
+                            {r.errors[0]}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}

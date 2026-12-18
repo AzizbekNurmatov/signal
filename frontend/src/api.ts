@@ -1,5 +1,6 @@
 import type {
   ChannelDetailResponse,
+  CollectionHealth,
   CollectionMonitoringResponse,
   FiltersResponse,
   NicheRadarDetailResponse,
@@ -142,6 +143,15 @@ export const api = {
       method: 'POST',
     }),
   getCollectionStatus: () => request<CollectionMonitoringResponse>('/collection/status'),
+  getCollectionHealth: () => request<CollectionHealth>('/collection/health'),
+  triggerCollection: (mode: 'refresh' | 'discover' | 'both' = 'refresh') =>
+    request<{ accepted: boolean; run_id?: number; quota_exhausted?: boolean; message?: string }>(
+      '/collection/run',
+      {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      },
+    ),
   triggerCleanup: () =>
     request<{ status: string; message?: string; deleted?: Record<string, number> }>(
       '/collection/cleanup',

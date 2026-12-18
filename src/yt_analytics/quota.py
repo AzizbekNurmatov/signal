@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -13,6 +14,16 @@ from .config import (
     load_compliance_config,
     load_quota_config,
 )
+from .db import get_db_meta, set_db_meta
+
+QUOTA_ESTIMATION_NOTE = (
+    "Locally estimated from API requests logged by Signal (videos/channels/playlistItems = 1 unit; "
+    "search.list = 100 YouTube units tracked in a separate daily search bucket). "
+    "Actual authoritative usage is reported in Google Cloud Console."
+)
+
+# Official YouTube Data API v3 search.list unit weight in Google Cloud Console.
+YOUTUBE_SEARCH_UNIT_WEIGHT = 100
 
 
 def _pacific_tz():
@@ -50,6 +61,103 @@ def estimate_endpoint_cost(endpoint: str) -> tuple[int, int]:
     if endpoint == "search":
         return 0, 1
     return ENDPOINT_QUOTA_COSTS.get(endpoint, 1), 0
+
+
+def estimate_refresh_quota(
+    conn: sqlite3.Connection, *, max_videos: int | None = None
+) -> dict[str, int]:
+    """Estimate general API units needed to refresh currently tracked videos and channels."""
+    video_count = int(conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0])
+    channel_count = int(conn.execute("SELECT COUNT(*) FROM channels").fetchone()[0])
+    target_videos = min(video_count, max_videos) if (max_videos and max_videos > 0) else video_count
+    video_batches = math.ceil(target_videos / 50) if target_videos > 0 else 0
+    channel_batches = math.ceil(channel_count / 50) if channel_count > 0 else 0
+    return {
+        "tracked_videos": target_videos,
+        "tracked_channels": channel_count,
+        "estimated_general_units": video_batches + channel_batches,
+        "estimated_search_calls": 0,
+    }
+
+
+def estimate_discovery_quota(
+    task_count: int,
+    *,
+    search_tasks: int,
+    pages_per_task: int = 1,
+    max_results: int = 25,
+    baseline_size: int = 10,
+) -> dict[str, int]:
+    """Conservative upper-bound estimate for a discovery cycle."""
+    popular_tasks = max(0, task_count - search_tasks)
+    search_calls = search_tasks * max(1, pages_per_task)
+    # videos.list for search hits + popular chart calls + channels.list + optional baseline uploads
+    approx_videos = task_count * max_results * max(1, pages_per_task)
+    video_detail_calls = (search_tasks * math.ceil(max_results * pages_per_task / 50)) + (
+        popular_tasks * max(1, pages_per_task)
+    )
+    channel_calls = max(1, math.ceil(approx_videos / 50)) if approx_videos > 0 else 0
+    baseline_calls = min(approx_videos, 25) if baseline_size > 0 else 0
+    baseline_video_calls = math.ceil(baseline_calls * baseline_size / 50) if baseline_size > 0 else 0
+    general_units = video_detail_calls + channel_calls + baseline_calls + baseline_video_calls
+    return {
+        "estimated_general_units": general_units,
+        "estimated_search_calls": search_calls,
+        "estimated_youtube_total_units": general_units + search_calls * YOUTUBE_SEARCH_UNIT_WEIGHT,
+    }
+
+
+def mark_quota_exhausted(
+    conn: sqlite3.Connection,
+    reason: str,
+    *,
+    scope: str = "all",
+    now: datetime | None = None,
+) -> str:
+    """Persist a quota pause until the next midnight Pacific Time reset."""
+    until_utc = next_quota_reset_utc(now)
+    set_db_meta(conn, f"quota_paused_until_{scope}", until_utc)
+    set_db_meta(conn, f"quota_paused_reason_{scope}", reason)
+    return until_utc
+
+
+def get_quota_pause_state(
+    conn: sqlite3.Connection,
+    *,
+    scope: str = "all",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Check whether collection is currently paused due to quota exhaustion."""
+    ref_now = now or datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+
+    for check_scope in (scope, "all") if scope != "all" else ("all",):
+        until_raw = get_db_meta(conn, f"quota_paused_until_{check_scope}")
+        if not until_raw:
+            continue
+        try:
+            until_dt = datetime.fromisoformat(until_raw)
+            if until_dt.tzinfo is None:
+                until_dt = until_dt.replace(tzinfo=timezone.utc)
+            if ref_now < until_dt:
+                return {
+                    "paused": True,
+                    "scope": check_scope,
+                    "paused_until_utc": until_dt.isoformat(),
+                    "reason": get_db_meta(conn, f"quota_paused_reason_{check_scope}")
+                    or "Daily YouTube API quota exhausted.",
+                }
+        except ValueError:
+            pass
+    return {"paused": False, "scope": scope, "paused_until_utc": None, "reason": None}
+
+
+def clear_quota_pause(conn: sqlite3.Connection) -> None:
+    """Clear any persisted quota pause markers (e.g. after reset)."""
+    for scope in ("all", "search", "general"):
+        set_db_meta(conn, f"quota_paused_until_{scope}", None)
+        set_db_meta(conn, f"quota_paused_reason_{scope}", None)
 
 
 class QuotaTracker:
@@ -102,7 +210,12 @@ class QuotaTracker:
 
         general_used = int(totals["general_units"])
         search_used = int(totals["search_calls"])
+        est_yt_total = general_used + search_used * YOUTUBE_SEARCH_UNIT_WEIGHT
+        pause_all = get_quota_pause_state(self.conn, scope="all")
+        pause_search = get_quota_pause_state(self.conn, scope="search")
         return {
+            "is_estimated": True,
+            "estimation_note": QUOTA_ESTIMATION_NOTE,
             "quota_date": qdate,
             "next_reset_utc": next_quota_reset_utc(),
             "general_units_used": general_used,
@@ -121,11 +234,46 @@ class QuotaTracker:
             )
             if self.config.search_daily_budget > 0
             else 0.0,
+            "estimated_youtube_total_units": est_yt_total,
             "total_requests": int(totals["total_requests"]),
             "failed_requests": int(totals["failed_requests"]),
             "by_endpoint": [dict(r) for r in by_endpoint_rows],
             "budgets": self.config.to_dict(),
+            "paused": bool(pause_all["paused"]),
+            "paused_until_utc": pause_all["paused_until_utc"],
+            "paused_reason": pause_all["reason"],
+            "search_paused": bool(pause_search["paused"]),
         }
+
+    def can_spend_for_discovery(
+        self,
+        *,
+        needed_general_units: int = 1,
+        needed_search_calls: int = 0,
+        refresh_reserve_units: int = 0,
+    ) -> tuple[bool, str | None]:
+        """Verify discovery budget while reserving enough units for refreshing tracked videos."""
+        usage = self.get_daily_usage()
+        if usage["paused"]:
+            return False, usage["paused_reason"] or "Collection paused until PT midnight quota reset."
+        if needed_search_calls > 0:
+            if usage["search_paused"]:
+                return False, "Daily search.list quota paused until PT midnight reset."
+            if usage["search_calls_used"] + needed_search_calls > self.config.soft_limit_search:
+                return (
+                    False,
+                    f"Daily search.list budget reached ({usage['search_calls_used']}/{self.config.soft_limit_search} calls).",
+                )
+        available_for_discovery = max(
+            0, self.config.soft_limit_units - usage["general_units_used"] - max(0, refresh_reserve_units)
+        )
+        if needed_general_units > available_for_discovery:
+            return (
+                False,
+                f"Insufficient quota for discovery after reserving {refresh_reserve_units} units for tracked-video refresh "
+                f"(remaining={available_for_discovery}, needed={needed_general_units}).",
+            )
+        return True, None
 
     def can_spend(
         self,

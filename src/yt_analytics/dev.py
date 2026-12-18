@@ -22,8 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
+from .api import validate_api_key_format
 from .config import load_compliance_config, load_scheduler_config
-from .db import connect
+from .db import DatabaseIsolationError, assert_db_mode, connect
 from .demo import seed, seed_v3_trajectories, seed_v4_niches
 from .niche_pipeline import run_niche_analysis
 
@@ -124,6 +125,11 @@ def resolve_dev_db_path(
         raise DevStartupError(
             f"Demo mode requires a database filename containing 'demo' to keep synthetic data "
             f"isolated from live data (got: {path})."
+        )
+    if (not demo) and "demo" in path.stem.lower():
+        raise DevStartupError(
+            f"Live mode refuses to use a demo database filename ({path}). "
+            "Pass --demo to run in isolated demo mode, or target a live database path."
         )
     return path
 
@@ -483,7 +489,7 @@ class DevProcessManager:
         lines = [
             "",
             "============================================================",
-            "  Signal V4 — Local Development Environment Ready",
+            "  Signal V4.1 — Local Development Environment Ready",
             "============================================================",
             f"  Mode       : {mode_label}",
             f"  Frontend   : {self.options.web_url}",
@@ -591,13 +597,21 @@ def run_dev(
     if demo:
         demo_newly_seeded = ensure_demo_database(db_path)
     else:
-        # Ensure live SQLite schema exists without enabling derived metrics.
-        conn = connect(db_path, prune_expired=False)
-        conn.close()
-        if options.run_scheduler and not os.getenv("YOUTUBE_API_KEY"):
+        # Ensure live SQLite schema exists, enforce mode isolation, and validate credentials.
+        try:
+            conn = connect(db_path, prune_expired=False)
+            try:
+                assert_db_mode(conn, "live", db_path=db_path)
+            finally:
+                conn.close()
+        except DatabaseIsolationError as exc:
+            raise DevStartupError(str(exc)) from exc
+        key_ok, key_err = validate_api_key_format(os.getenv("YOUTUBE_API_KEY"))
+        if options.run_scheduler and not key_ok:
             print(
-                "[SCHEDULER] Note: YOUTUBE_API_KEY is not set in .env; scheduled API collection "
-                "will fail until configured (use --no-scheduler or --demo if browsing offline)."
+                f"[SCHEDULER] Warning: {key_err} "
+                "Live collection will remain unavailable until YOUTUBE_API_KEY is configured "
+                "(Signal will NOT fall back to demo data; use `yt dev --demo` for synthetic data)."
             )
 
     specs = build_process_specs(root, options, npm_bin=npm_bin)

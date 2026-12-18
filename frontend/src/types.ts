@@ -251,6 +251,9 @@ export interface OverviewResponse {
   trend_counts?: Record<string, number>;
   validation: Record<string, unknown>;
   compliance?: ComplianceInfo;
+  operating_mode?: 'live' | 'demo' | string;
+  collection_health?: CollectionHealth;
+  readiness?: DataReadiness;
 }
 
 export interface FiltersResponse {
@@ -269,7 +272,7 @@ export interface WatchlistResponse {
 export interface CollectionRun {
   id: number;
   run_type: string;
-  status: 'running' | 'completed' | 'partial' | 'failed' | string;
+  status: 'running' | 'completed' | 'partial' | 'failed' | 'paused' | string;
   started_at: string;
   finished_at: string | null;
   duration_seconds: number | null;
@@ -277,6 +280,11 @@ export interface CollectionRun {
   channels_updated: number | null;
   records_processed: number | null;
   snapshots_added: number | null;
+  new_videos_discovered?: number;
+  videos_refreshed?: number;
+  language_accepted_count?: number;
+  language_rejected_count?: number;
+  language_unverified_count?: number;
   message: string | null;
   api_calls: Record<string, number>;
   errors?: string[];
@@ -288,11 +296,105 @@ export interface CollectionRun {
 export interface RefreshStatusResponse {
   is_running: boolean;
   api_key_configured: boolean;
+  operating_mode?: 'live' | 'demo' | string;
+  overall_status?: OperationalHealthStatus;
   latest_run: CollectionRun | null;
   history: CollectionRun[];
 }
 
+export type OperationalHealthStatus =
+  | 'healthy'
+  | 'collecting'
+  | 'stale'
+  | 'paused'
+  | 'quota_exhausted'
+  | 'failed'
+  | 'not_started'
+  | string;
+
+export interface ReadinessMilestone {
+  id: string;
+  label: string;
+  title: string;
+  reached: boolean;
+  current: boolean;
+}
+
+export interface WindowAvailability {
+  available: boolean;
+  reason: string;
+}
+
+export interface DataReadiness {
+  stage_id: string;
+  stage_label: string;
+  stage_description: string;
+  tracking_started_at: string | null;
+  tracking_duration_hours: number;
+  tracking_days: number;
+  first_observed_at: string | null;
+  last_observed_at: string | null;
+  dataset_span_hours: number;
+  coverage_days: number;
+  total_observations: number;
+  observed_videos: number;
+  videos_with_multiple_observations: number;
+  max_observation_span_hours: number;
+  median_observation_span_hours: number;
+  milestones: ReadinessMilestone[];
+  windows: {
+    interval_growth: WindowAvailability;
+    window_24h: WindowAvailability;
+    window_7d: WindowAvailability;
+  };
+  disclaimer: string;
+}
+
+export interface CollectionHealth {
+  operating_mode: 'live' | 'demo' | string;
+  overall_status: OperationalHealthStatus;
+  scheduler_status: string;
+  api_key_configured: boolean;
+  api_key_error: string | null;
+  last_successful_collection_at: string | null;
+  last_successful_run_type: string | null;
+  next_scheduled_collection_at: string | null;
+  hours_since_last_refresh: number | null;
+  stale_threshold_hours: number;
+  is_stale: boolean;
+  counts: {
+    tracked_videos: number;
+    tracked_channels: number;
+    video_snapshots: number;
+    channel_snapshots: number;
+  };
+  latest_run_metrics: {
+    newly_discovered_videos: number;
+    videos_refreshed: number;
+    latest_run_id: number | null;
+    latest_run_type: string | null;
+    latest_run_status: string | null;
+    latest_run_finished_at: string | null;
+  };
+  language_filter: {
+    english_only_enabled: boolean;
+    latest_accepted: number;
+    latest_rejected: number;
+    latest_unverified: number;
+    total_accepted: number;
+    total_rejected: number;
+    total_unverified: number;
+  };
+  quota: QuotaToday;
+  readiness: DataReadiness;
+  latest_errors: string[];
+  data_source: string;
+  compliance: ComplianceInfo;
+}
+
 export interface QuotaToday {
+  is_estimated?: boolean;
+  estimation_note?: string;
   quota_date: string;
   next_reset_utc: string;
   general_units_used: number;
@@ -303,8 +405,12 @@ export interface QuotaToday {
   search_daily_budget: number;
   search_remaining_calls: number;
   search_utilization_pct: number;
+  estimated_youtube_total_units?: number;
   total_requests: number;
   failed_requests: number;
+  paused?: boolean;
+  paused_until_utc?: string | null;
+  paused_reason?: string | null;
   by_endpoint: {
     endpoint: string;
     requests: number;
@@ -328,6 +434,9 @@ export interface SchedulerJobState {
 export interface CollectionMonitoringResponse {
   is_running: boolean;
   api_key_configured: boolean;
+  operating_mode?: 'live' | 'demo' | string;
+  health?: CollectionHealth;
+  readiness?: DataReadiness;
   active_lock: {
     lock_name: string;
     owner: string;

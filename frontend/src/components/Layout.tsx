@@ -18,6 +18,7 @@ import {
 import { api } from '../api';
 import type { OverviewResponse, RefreshStatusResponse } from '../types';
 import { formatDateTime } from '../utils/format';
+import { ModeBadge } from './CollectionHealthPanel';
 
 interface AppContextValue {
   refreshVersion: number;
@@ -158,7 +159,7 @@ export function Layout({ children }: { children?: ReactNode }) {
               </span>
             </div>
             <span className="rounded bg-slate-900/[0.05] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#64748B]">
-              v4
+              v4.1
             </span>
           </div>
 
@@ -204,11 +205,18 @@ export function Layout({ children }: { children?: ReactNode }) {
 
           {/* Local DB status footer */}
           <div className="border-t border-slate-900/[0.06] px-4 py-3.5 text-[11.5px] text-[#64748B]">
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#059669]" />
-              <span className="truncate font-mono text-[11.5px] font-medium text-[#334155]">
-                {overviewMeta?.database ?? 'youtube.sqlite'}
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    overviewMeta?.operating_mode === 'demo' ? 'bg-[#D97706]' : 'bg-[#059669]'
+                  }`}
+                />
+                <span className="truncate font-mono text-[11.5px] font-medium text-[#334155]">
+                  {overviewMeta?.database ?? 'youtube.sqlite'}
+                </span>
+              </div>
+              <ModeBadge mode={overviewMeta?.operating_mode ?? 'live'} />
             </div>
             <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] text-[#64748B] tabular-nums">
               <span>{overviewMeta?.kpis.total_videos ?? '—'} vids</span>
@@ -314,8 +322,8 @@ export function Layout({ children }: { children?: ReactNode }) {
           <main className="mx-auto w-full max-w-[1360px] flex-1 px-5 py-8 lg:px-9">
             {children ?? <Outlet />}
             <footer className="mt-12 border-t border-slate-900/[0.06] pt-4 text-[11.5px] text-[#94A3B8]">
-              Signal V4 · Local exploratory metrics &amp; semantic niche intelligence from
-              point-in-time YouTube Data API v3 observations — not official YouTube analytics.
+              Signal V4.1 · Data source: YouTube Data API v3 (or isolated synthetic demo fixtures in
+              Demo mode). Local exploratory observations — not official YouTube Analytics.
             </footer>
           </main>
         </div>

@@ -149,6 +149,9 @@ class SchedulerConfig:
     max_refresh_videos: int = 500
     stale_data_hours: float = 24.0
     lock_ttl_seconds: int = 1800
+    use_discovery_config: bool = False
+    english_only: bool = False
+    allow_unverified_screening: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -212,6 +215,9 @@ def load_scheduler_config() -> SchedulerConfig:
         max_refresh_videos=_env_int("YT_MAX_REFRESH_VIDEOS", 500, low=1, high=10_000),
         stale_data_hours=_env_float("YT_STALE_DATA_HOURS", 24.0, low=1.0, high=720.0),
         lock_ttl_seconds=_env_int("YT_LOCK_TTL_SECONDS", 1800, low=60, high=86400),
+        use_discovery_config=_env_bool("YT_USE_DISCOVERY_CONFIG", True),
+        english_only=_env_bool("YT_ENGLISH_ONLY", True),
+        allow_unverified_screening=_env_bool("YT_LANGUAGE_SCREEN_UNVERIFIED", False),
     )
 
 

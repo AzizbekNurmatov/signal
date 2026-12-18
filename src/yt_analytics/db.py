@@ -29,7 +29,17 @@ def duration_seconds(value: str | None) -> int | None:
 
 
 def number(stats: dict[str, Any], key: str) -> int | None:
-    return int(stats[key]) if key in stats else None
+    raw = stats.get(key)
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+class DatabaseIsolationError(RuntimeError):
+    """Raised when attempting to mix live YouTube data and synthetic demo data in one database."""
 
 
 SCHEMA = """
@@ -259,6 +269,20 @@ CREATE TABLE IF NOT EXISTS niche_metric_snapshots (
 );
 CREATE INDEX IF NOT EXISTS idx_nms_niche_time ON niche_metric_snapshots(niche_id, observed_at);
 CREATE INDEX IF NOT EXISTS idx_nms_run ON niche_metric_snapshots(run_id);
+CREATE TABLE IF NOT EXISTS db_metadata (
+ key TEXT PRIMARY KEY,
+ value TEXT,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS discovery_rotation_state (
+ group_id TEXT PRIMARY KEY,
+ next_keyword_index INTEGER NOT NULL DEFAULT 0,
+ next_method_index INTEGER NOT NULL DEFAULT 0,
+ last_keyword TEXT,
+ last_method TEXT,
+ last_run_at TEXT,
+ runs_count INTEGER NOT NULL DEFAULT 0
+);
 """
 
 _COLLECTION_RUN_ADDITIVE_COLUMNS: dict[str, str] = {
@@ -269,21 +293,40 @@ _COLLECTION_RUN_ADDITIVE_COLUMNS: dict[str, str] = {
     "estimated_quota_units": "INTEGER DEFAULT 0",
     "search_calls_used": "INTEGER DEFAULT 0",
     "trigger_source": "TEXT DEFAULT 'manual'",
+    "new_videos_discovered": "INTEGER DEFAULT 0",
+    "videos_refreshed": "INTEGER DEFAULT 0",
+    "language_accepted_count": "INTEGER DEFAULT 0",
+    "language_rejected_count": "INTEGER DEFAULT 0",
+    "language_unverified_count": "INTEGER DEFAULT 0",
 }
 
 _VIDEOS_ADDITIVE_COLUMNS: dict[str, str] = {
     "tags_json": "TEXT",
+    "default_audio_language": "TEXT",
+    "default_language": "TEXT",
+    "language_status": "TEXT",
+}
+
+_DISCOVERIES_ADDITIVE_COLUMNS: dict[str, str] = {
+    "group_id": "TEXT",
+    "query": "TEXT",
+    "category_id": "TEXT",
+    "method": "TEXT",
+    "region_code": "TEXT",
 }
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    """Apply additive, non-destructive V3/V4 migrations to an existing SQLite database."""
+    """Apply additive, non-destructive V3/V4/V4.1 migrations to an existing SQLite database."""
     conn.executescript(SCHEMA)
     existing_cols = {
         row["name"] for row in conn.execute("PRAGMA table_info(collection_runs)").fetchall()
     }
     existing_video_cols = {
         row["name"] for row in conn.execute("PRAGMA table_info(videos)").fetchall()
+    }
+    existing_disc_cols = {
+        row["name"] for row in conn.execute("PRAGMA table_info(discoveries)").fetchall()
     }
     with conn:
         for col_name, col_def in _COLLECTION_RUN_ADDITIVE_COLUMNS.items():
@@ -292,6 +335,86 @@ def migrate(conn: sqlite3.Connection) -> None:
         for col_name, col_def in _VIDEOS_ADDITIVE_COLUMNS.items():
             if col_name not in existing_video_cols:
                 conn.execute(f"ALTER TABLE videos ADD COLUMN {col_name} {col_def}")
+        for col_name, col_def in _DISCOVERIES_ADDITIVE_COLUMNS.items():
+            if col_name not in existing_disc_cols:
+                conn.execute(f"ALTER TABLE discoveries ADD COLUMN {col_name} {col_def}")
+
+
+def get_db_meta(conn: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
+    row = conn.execute("SELECT value FROM db_metadata WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row is not None else default
+
+
+def set_db_meta(conn: sqlite3.Connection, key: str, value: str | None) -> None:
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO db_metadata (key, value, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (key, value, utcnow()),
+        )
+
+
+def get_db_mode(conn: sqlite3.Connection, db_path: str | Path | None = None) -> str:
+    """Return 'demo' or 'live' for this database based on stored metadata and filename."""
+    stored = get_db_meta(conn, "operating_mode")
+    if stored in ("live", "demo"):
+        return stored
+    # Infer from synthetic discovery markers if pre-V4.1 database
+    syn = conn.execute(
+        "SELECT 1 FROM discoveries WHERE source LIKE 'SYNTHETIC%' LIMIT 1"
+    ).fetchone()
+    if syn is not None:
+        return "demo"
+    if db_path is not None and "demo" in Path(db_path).stem.lower():
+        return "demo"
+    return "live"
+
+
+def assert_db_mode(
+    conn: sqlite3.Connection,
+    expected_mode: str,
+    *,
+    db_path: str | Path | None = None,
+) -> None:
+    """Enforce strict isolation between live and synthetic demo databases."""
+    if expected_mode not in ("live", "demo"):
+        raise ValueError(f"Unsupported database mode: {expected_mode}")
+    stored = get_db_meta(conn, "operating_mode")
+    if expected_mode == "live":
+        if db_path is not None and "demo" in Path(db_path).stem.lower():
+            raise DatabaseIsolationError(
+                f"Refusing to run live YouTube collection against a demo database ({db_path})."
+            )
+        if stored == "demo":
+            raise DatabaseIsolationError(
+                "Refusing to write live YouTube data into a database marked as synthetic demo."
+            )
+        syn = conn.execute(
+            "SELECT 1 FROM discoveries WHERE source LIKE 'SYNTHETIC%' LIMIT 1"
+        ).fetchone()
+        if syn is not None:
+            raise DatabaseIsolationError(
+                "Refusing to write live YouTube data into a database containing synthetic demo records."
+            )
+        if stored != "live":
+            set_db_meta(conn, "operating_mode", "live")
+    else:
+        if stored == "live":
+            raise DatabaseIsolationError(
+                "Refusing to write synthetic demo data into a live YouTube database."
+            )
+        real_run = conn.execute(
+            "SELECT 1 FROM collection_runs WHERE run_type IN ('discover', 'refresh') AND status IN ('completed', 'partial') LIMIT 1"
+        ).fetchone()
+        if real_run is not None:
+            raise DatabaseIsolationError(
+                "Refusing to write synthetic demo data into a database with live collection history."
+            )
+        if stored != "demo":
+            set_db_meta(conn, "operating_mode", "demo")
 
 
 def connect(
@@ -355,6 +478,8 @@ def prune(
         deleted["channels"] = cur.rowcount
         cur = conn.execute("DELETE FROM api_quota_usage WHERE occurred_at < ?", (cutoff,))
         deleted["api_quota_usage"] = cur.rowcount
+        cur = conn.execute("DELETE FROM niche_metric_snapshots WHERE observed_at < ?", (cutoff,))
+        deleted["niche_metric_snapshots"] = cur.rowcount
     return deleted
 
 
@@ -420,11 +545,16 @@ def save(
     discovery_ids: Any = (),
     source: str = "manual",
     baseline: dict[str, list[str]] | None = None,
+    provenance: dict[str, str | None] | None = None,
 ) -> dict[str, int]:
     """Persist latest video/channel metadata and immutable historical snapshots transactionally."""
     stamp = observed_at or utcnow()
     video_snaps_added = 0
     channel_snaps_added = 0
+    existing_video_ids = {
+        str(r[0]) for r in conn.execute("SELECT id FROM videos").fetchall()
+    }
+    new_videos_inserted = 0
     with conn:
         for item in channels:
             s, stats = item["snippet"], item.get("statistics", {})
@@ -463,17 +593,27 @@ def save(
             )
             tags = s.get("tags")
             tags_json = json.dumps(tags) if isinstance(tags, list) else None
+            default_audio_lang = s.get("defaultAudioLanguage")
+            default_lang = s.get("defaultLanguage")
+            lang_status = item.get("_language_status")
+            if str(item["id"]) not in existing_video_ids:
+                new_videos_inserted += 1
+                existing_video_ids.add(str(item["id"]))
             conn.execute(
                 """INSERT INTO videos (
                   id, channel_id, title, description, published_at, category_id,
-                  duration_seconds, thumbnail_url, live_status, fetched_at, tags_json
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                  duration_seconds, thumbnail_url, live_status, fetched_at, tags_json,
+                  default_audio_language, default_language, language_status
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
               ON CONFLICT(id) DO UPDATE SET channel_id=excluded.channel_id, title=excluded.title,
               description=excluded.description, published_at=excluded.published_at,
               category_id=excluded.category_id, duration_seconds=excluded.duration_seconds,
               thumbnail_url=excluded.thumbnail_url, live_status=excluded.live_status,
               fetched_at=excluded.fetched_at,
-              tags_json=COALESCE(excluded.tags_json, videos.tags_json)""",
+              tags_json=COALESCE(excluded.tags_json, videos.tags_json),
+              default_audio_language=COALESCE(excluded.default_audio_language, videos.default_audio_language),
+              default_language=COALESCE(excluded.default_language, videos.default_language),
+              language_status=COALESCE(excluded.language_status, videos.language_status)""",
                 (
                     item["id"],
                     s["channelId"],
@@ -486,6 +626,9 @@ def save(
                     s.get("liveBroadcastContent", "none"),
                     stamp,
                     tags_json,
+                    default_audio_lang,
+                    default_lang,
+                    lang_status,
                 ),
             )
             # Historical snapshots are append-only: INSERT OR IGNORE preserves prior observations.
@@ -501,11 +644,31 @@ def save(
             )
             video_snaps_added += cur.rowcount
         saved = {item["id"] for item in videos}
+        prov = provenance or {}
         for vid in set(discovery_ids) & saved:
             conn.execute(
-                """INSERT INTO discoveries VALUES(?,?,?,?)
-              ON CONFLICT(video_id,source) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
-                (vid, source, stamp, stamp),
+                """INSERT INTO discoveries (
+                    video_id, source, first_seen_at, last_seen_at,
+                    group_id, query, category_id, method, region_code
+                ) VALUES(?,?,?,?,?,?,?,?,?)
+              ON CONFLICT(video_id,source) DO UPDATE SET
+                last_seen_at=excluded.last_seen_at,
+                group_id=COALESCE(excluded.group_id, discoveries.group_id),
+                query=COALESCE(excluded.query, discoveries.query),
+                category_id=COALESCE(excluded.category_id, discoveries.category_id),
+                method=COALESCE(excluded.method, discoveries.method),
+                region_code=COALESCE(excluded.region_code, discoveries.region_code)""",
+                (
+                    vid,
+                    source,
+                    stamp,
+                    stamp,
+                    prov.get("group_id"),
+                    prov.get("query"),
+                    prov.get("category_id"),
+                    prov.get("method"),
+                    prov.get("region_code"),
+                ),
             )
         for channel_id, ids in (baseline or {}).items():
             conn.execute("DELETE FROM baseline_members WHERE channel_id=?", (channel_id,))
@@ -513,6 +676,7 @@ def save(
                 conn.execute("INSERT INTO baseline_members VALUES(?,?,?)", (channel_id, vid, stamp))
     return {
         "videos_saved": len(videos),
+        "new_videos_inserted": new_videos_inserted,
         "channels_saved": len(channels),
         "video_snapshots_added": video_snaps_added,
         "channel_snapshots_added": channel_snaps_added,
